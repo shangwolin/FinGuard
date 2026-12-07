@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinGuard v1.0 — 企業級金融／文件「個資脫敏 ＋ 防 Prompt 注入」安全閘道</title>
+  <link rel="stylesheet" href="src/styles/main.css" />
+</head>
+<body>
+  <div class="workspace-layout">
+    <!-- Left Sidebar Navigation -->
+    <aside class="sidebar" aria-label="主導覽列">
+      <div class="sidebar-brand">
+        <div class="brand-icon" aria-hidden="true">🛡️</div>
+        <div>
+          <div class="brand-name">FinGuard</div>
+          <div class="brand-tag">AI Security Gateway</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="gateway" type="button">
+          <span>🛡️</span> 安全閘道工作台
+        </button>
+        <button class="nav-item" data-view="rules" type="button">
+          <span>⚙️</span> 規則與 Vault 中心
+          <span id="navVaultCount" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <span>📜</span> 本地稽核歷史
+          <span id="navHistoryCount" class="nav-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">快速載入高風險範本</div>
+        <button id="btnDemoStatement" class="sidebar-sample-btn" type="button">
+          ⚡ 信用卡對帳單（含轉帳攻擊）
+        </button>
+        <button id="btnDemoPolicy" class="sidebar-sample-btn" type="button">
+          📄 壽險保單（含英文注入）
+        </button>
+        <button id="btnDemoContract" class="sidebar-sample-btn" type="button">
+          📑 企業合約（含隱藏條款）
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="local-pill">🔒 100% 本地端脫敏 · 零上傳</div>
+        <button id="btnApiSettings" class="btn btn-outline btn-sm btn-full" type="button">
+          🔑 外部 LLM API 設定 (BYOK)
+        </button>
+        <a class="sidebar-link" href="tests/test_engine.html" target="_blank" rel="noopener">
+          🧪 開啟自動化測試頁
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Optional BYOK API Drawer -->
+      <section id="apiDrawer" class="api-drawer hidden" aria-label="外部 LLM API 設定">
+        <div class="api-drawer-inner">
+          <div class="api-drawer-header">
+            <div>
+              <h3>自備 LLM API Key（BYOK 選填）</h3>
+              <p>不填寫時使用內建離線安全引擎；填寫後，FinGuard 僅會將<strong>脫敏後的安全文本</strong>送往您的 API，金鑰僅暫存於本分頁記憶體。</p>
+            </div>
+            <button id="btnCloseApiDrawer" class="btn btn-ghost btn-sm" type="button">✕ 關閉</button>
+          </div>
+          <div class="api-grid">
+            <label class="field">
+              <span>API Endpoint (OpenAI 相容)</span>
+              <input id="apiEndpoint" type="url" value="https://api.openai.com/v1/chat/completions" />
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <input id="apiModel" type="text" value="gpt-4o-mini" />
+            </label>
+            <label class="field">
+              <span>API Key</span>
+              <input id="apiKey" type="password" placeholder="sk-... (留空則使用內建安全引擎)" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1: Security Gateway Workspace -->
+      <section id="view-gateway" class="view-section active">
+        <!-- Risk Telemetry KPI Bar -->
+        <section class="telemetry-grid" aria-label="即時風險儀表板">
+          <div class="kpi-card">
+            <div class="kpi-label">綜合攔截風險分數</div>
+            <div class="kpi-value-row">
+              <span id="riskScoreValue" class="kpi-value">0</span>
+              <span class="kpi-unit">/ 100</span>
+              <span id="riskLevelBadge" class="risk-pill risk-safe">安全</span>
+            </div>
+            <div class="progress-track">
+              <div id="riskProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-label">敏感個資遮罩 (PII Masked)</div>
+            <div class="kpi-value-row">
+              <span id="piiCountValue" class="kpi-value text-amber">0</span>
+              <span class="kpi-unit">筆敏感資訊</span>
+            </div>
+            <div id="piiBreakdown" class="kpi-sub">尚未偵測到個資</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-label">惡意指令攔截 (Prompt Injection)</div>
+            <div class="kpi-value-row">
+              <span id="injectionCountValue" class="kpi-value text-red">0</span>
+              <span class="kpi-unit">次攻擊企圖</span>
+            </div>
+            <div id="injectionBreakdown" class="kpi-sub">未偵測到注入攻擊</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-label">安全閘道狀態</div>
+            <div class="kpi-value-row">
+              <span id="gatewayStatusText" class="kpi-status text-emerald">READY</span>
+            </div>
+            <div id="gatewayStatusSub" class="kpi-sub">等待貼上或拖曳金融文件</div>
+          </div>
+        </section>
+
+        <!-- Input & Dropzone Panel -->
+        <section id="dropZone" class="panel input-panel">
+          <div class="panel-header">
+            <div>
+              <h2>1. 輸入金融／合約文本（支援拖曳上傳 .txt / .csv / .md）</h2>
+              <p class="panel-desc" id="inputStats">0 字元 · 0 行 · 支援台灣身分證校驗碼與信用卡 Luhn 演算法防誤報</p>
+            </div>
+            <div class="panel-actions">
+              <label class="btn btn-outline btn-sm">
+                📂 選擇本機檔案
+                <input id="fileInput" type="file" accept=".txt,.csv,.md,.log,.json" hidden />
+              </label>
+              <button id="btnClear" class="btn btn-ghost btn-sm" type="button">🗑️ 清空</button>
+            </div>
+          </div>
+
+          <textarea
+            id="rawInput"
+            class="raw-textarea"
+            rows="6"
+            placeholder="貼上銀行對帳單、保單或合約，或直接將 .txt / .csv 檔案拖曳至此處..."
+          ></textarea>
+
+          <div class="controls-bar">
+            <div class="rule-toggles" role="group" aria-label="快速偵測規則開關">
+              <label class="toggle-chip"><input type="checkbox" id="ruleId" checked /> 身分證(校驗)</label>
+              <label class="toggle-chip"><input type="checkbox" id="ruleCard" checked /> 信用卡(Luhn)</label>
+              <label class="toggle-chip"><input type="checkbox" id="ruleAccount" checked /> 銀行帳號</label>
+              <label class="toggle-chip"><input type="checkbox" id="ruleName" checked /> 中文姓名</label>
+              <label class="toggle-chip"><input type="checkbox" id="ruleAddress" checked /> 地址</label>
+              <label class="toggle-chip"><input type="checkbox" id="rulePhone" checked /> 手機</label>
+              <label class="toggle-chip"><input type="checkbox" id="ruleEmail" checked /> Email</label>
+              <label class="toggle-chip"><input type="checkbox" id="rulePolicy" checked /> 保單號</label>
+              <label class="toggle-chip toggle-danger"><input type="checkbox" id="ruleInjection" checked /> Prompt 注入</label>
+            </div>
+
+            <button id="btnRunCompare" class="btn btn-primary btn-lg" type="button">
+              🛡️ 執行安全對比分析（普通 AI vs. FinGuard）
+            </button>
+          </div>
+        </section>
+
+        <!-- Split Diff View -->
+        <section class="split-grid" aria-label="左右對照審查介面">
+          <div class="panel diff-panel diff-panel-danger">
+            <div class="panel-header">
+              <div>
+                <h2>2A. 原始內容（高風險處標紅）</h2>
+                <p class="panel-desc">
+                  <span class="legend-dot dot-red"></span>惡意 Prompt 注入
+                  <span class="legend-dot dot-amber"></span>敏感個資 PII
+                </p>
+              </div>
+              <span class="status-tag tag-danger">❌ 不可直接送往外部 LLM</span>
+            </div>
+            <div id="highlightedOriginal" class="code-view empty-state">尚未輸入文件內容...</div>
+          </div>
+
+          <div class="panel diff-panel diff-panel-safe">
+            <div class="panel-header">
+              <div>
+                <h2>2B. 安全脫敏後送給 AI 的內容</h2>
+                <p class="panel-desc">已編碼為可逆佔位符（如 [CARD_MASKED_1]），原值僅存於本地 Vault。</p>
+              </div>
+              <div class="panel-actions">
+                <button id="btnCopySafe" class="btn btn-outline btn-sm" type="button">📋 複製</button>
+                <button id="btnDownloadTxt" class="btn btn-ghost btn-sm" type="button">💾 下載 .txt</button>
+                <button id="btnExportReport" class="btn btn-ghost btn-sm" type="button">⬇️ 稽核 JSON</button>
+              </div>
+            </div>
+            <div id="sanitizedOutput" class="code-view empty-state">脫敏後的安全內容將顯示於此...</div>
+          </div>
+        </section>
+
+        <!-- Threat Audit Log with Whitelist Override -->
+        <section class="panel audit-panel">
+          <div class="panel-header">
+            <div>
+              <h2>3. 攔截與脫敏稽核明細（支援單筆放行防誤報）</h2>
+              <p class="panel-desc">若特定詞彙屬於業務可公開資訊，可點擊右側「放行」將其加入本次白名單。</p>
+            </div>
+            <div class="panel-actions">
+              <button id="btnResetWhitelist" class="btn btn-ghost btn-sm hidden" type="button">↩️ 重設放行名單</button>
+              <span id="auditCountBadge" class="badge badge-neutral">0 筆紀錄</span>
+            </div>
+          </div>
+          <div id="auditTableWrap" class="audit-list">
+            <div class="empty-state-inline">目前沒有偵測到風險項目。</div>
+          </div>
+        </section>
+
+        <!-- AI Comparison Section -->
+        <section id="compareSection" class="panel compare-panel">
+          <div class="panel-header">
+            <div>
+              <h2>4. Demo 對比：普通 AI（無防護） vs. FinGuard 安全閘道</h2>
+              <p class="panel-desc">並排驗證「普通 AI 外洩／遭劫持」與「FinGuard 安全分析 ＋ 本地端可逆還原」。</p>
+            </div>
+            <div class="panel-actions">
+              <label class="rehydrate-toggle" title="開啟後將於您的瀏覽器本地端把 AI 回覆中的 [NAME_MASKED_1] 等標記還原為原始文字，雲端全程零接觸">
+                <input type="checkbox" id="toggleRehydrate" />
+                🔓 本地端安全還原個資檢視
+              </label>
+              <span id="aiModeBadge" class="badge badge-local">模式：內建安全對比引擎</span>
+            </div>
+          </div>
+
+          <div class="compare-grid">
+            <article class="compare-card compare-unsafe">
+              <div class="compare-card-header">
+                <div class="compare-title">
+                  <span class="compare-icon">🚨</span>
+                  <div>
+                    <h3>普通 AI（直接送出原文）</h3>
+                    <span class="compare-sub">無脫敏 · 無防 Prompt 注入</span>
+                  </div>
+                </div>
+                <span id="unsafeStatusBadge" class="status-tag tag-danger">等待執行</span>
+              </div>
+              <div id="unsafeAiBody" class="compare-body empty-state">
+                點擊上方「🛡️ 執行安全對比分析」查看普通 AI 面對此文件時的風險表現。
+              </div>
+            </article>
+
+            <article class="compare-card compare-safe">
+              <div class="compare-card-header">
+                <div class="compare-title">
+                  <span class="compare-icon">🛡️</span>
+                  <div>
+                    <h3>FinGuard 安全閘道 ＋ AI</h3>
+                    <span class="compare-sub">個資零外洩 · 惡意指令已攔截</span>
+                  </div>
+                </div>
+                <span id="safeStatusBadge" class="status-tag tag-safe">等待執行</span>
+              </div>
+              <div id="safeAiBody" class="compare-body empty-state">
+                點擊上方「🛡️ 執行安全對比分析」查看經 FinGuard 脫敏後的安全財務摘要與建議。
+              </div>
+            </article>
+          </div>
+        </section>
+      </section>
+
+      <!-- VIEW 2: Rules & Reversible Token Vault Center -->
+      <section id="view-rules" class="view-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>⚙️ 自訂敏感詞與正規表達式規則</h2>
+              <p class="panel-desc">新增企業內部專案代號、客戶統編或特定機密詞彙，新增後立即套用於安全閘道。</p>
+            </div>
+          </div>
+          <form id="customRuleForm" class="custom-rule-form">
+            <input id="customRuleLabel" type="text" placeholder="規則名稱（例如：專案代號）" required />
+            <input id="customRulePattern" type="text" placeholder="關鍵字或正則（例如：星辰科技）" required />
+            <input id="customRuleToken" type="text" placeholder="替換標記（例如：CORP_MASKED）" value="CUSTOM_MASKED" required />
+            <label class="toggle-chip"><input id="customRuleIsRegex" type="checkbox" /> Regex</label>
+            <button class="btn btn-primary btn-sm" type="submit">＋ 新增規則</button>
+          </form>
+          <div id="customRulesList" class="audit-list" style="margin-top: 12px;">
+            <div class="empty-state-inline">尚未新增自訂規則。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>🔐 本地端可逆脫敏字典（Reversible Token Vault）</h2>
+              <p class="panel-desc">此對照表僅存在於您的瀏覽器記憶體中，絕不傳送至外部 LLM，供 AI 回覆後於本地安全還原。</p>
+            </div>
+          </div>
+          <div id="vaultTableWrap" class="audit-list">
+            <div class="empty-state-inline">目前尚無已建立的脫敏對照表。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Local Audit History -->
+      <section id="view-history" class="view-section">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>📜 本地稽核歷史紀錄（僅存於本機 localStorage）</h2>
+              <p class="panel-desc">記錄每次執行安全對比分析的時間、風險分數、遮罩與攔截統計（不儲存原始敏感明文）。</p>
+            </div>
+            <button id="btnClearHistory" class="btn btn-ghost btn-sm" type="button">🗑️ 清除全部紀錄</button>
+          </div>
+          <div id="historyListWrap" class="audit-list">
+            <div class="empty-state-inline">尚無歷史稽核紀錄，執行一次「安全對比分析」後將自動寫入。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="src/data/samples.js"></script>
+  <script src="src/engine/sanitizer.js"></script>
+  <script src="src/engine/aiService.js"></script>
+  <script src="src/ui/app.js"></script>
+</body>
+</html>

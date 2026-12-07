@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>FinGuard v1.0 核心引擎自動化測試</title>
+  <style>
+    body { font-family: "Segoe UI", system-ui, sans-serif; background: #0b1120; color: #f1f5f9; padding: 28px; max-width: 900px; margin: 0 auto; }
+    h1 { margin-top: 0; }
+    .summary { padding: 12px 16px; border-radius: 10px; margin-bottom: 18px; font-weight: 700; }
+    .pass { background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #6ee7b7; }
+    .fail { background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; }
+    .case { padding: 10px 14px; border-radius: 8px; margin-bottom: 8px; background: #111827; border: 1px solid rgba(148,163,184,0.2); }
+    .case-pass { border-left: 4px solid #10b981; }
+    .case-fail { border-left: 4px solid #ef4444; }
+  </style>
+</head>
+<body>
+  <h1>🧪 FinGuard v1.0 核心引擎自動化測試</h1>
+  <div id="summary" class="summary">執行中...</div>
+  <div id="results"></div>
+
+  <script src="../src/data/samples.js"></script>
+  <script src="../src/engine/sanitizer.js"></script>
+  <script src="../src/engine/aiService.js"></script>
+  <script>
+    (function () {
+      const resultsEl = document.getElementById("results");
+      const summaryEl = document.getElementById("summary");
+      let passed = 0;
+      let failed = 0;
+
+      function test(name, fn) {
+        const div = document.createElement("div");
+        try {
+          fn();
+          passed++;
+          div.className = "case case-pass";
+          div.textContent = "✅ PASS — " + name;
+        } catch (err) {
+          failed++;
+          div.className = "case case-fail";
+          div.textContent = "❌ FAIL — " + name + " (" + err.message + ")";
+        }
+        resultsEl.appendChild(div);
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      test("台灣身分證校驗碼演算法：合法通過、非法不誤報", function () {
+        assert(FinGuard.Sanitizer.isValidTaiwanId("A123456789") === true, "合法身分證應通過");
+        assert(FinGuard.Sanitizer.isValidTaiwanId("A123456780") === false, "非法校驗碼不應誤報");
+      });
+
+      test("信用卡 Luhn 演算法：合法卡號遮罩、隨機 16 碼不誤報", function () {
+        assert(FinGuard.Sanitizer.isValidLuhn("4532-0151-1283-0366") === true, "合法卡號應通過");
+        assert(FinGuard.Sanitizer.isValidLuhn("4532-0151-1283-0367") === false, "非法卡號不應誤報");
+      });
+
+      test("編號化可逆脫敏 Vault 與本地還原 rehydrate()", function () {
+        const res = FinGuard.Sanitizer.analyze("持卡人：陳志明，身分證 A123456789");
+        assert(res.sanitizedText.includes("[NAME_MASKED_1]"), "未遮罩姓名");
+        assert(res.sanitizedText.includes("[ID_MASKED_1]"), "未遮罩身分證");
+        const restored = FinGuard.Sanitizer.rehydrate("摘要：持卡人 [NAME_MASKED_1] ([ID_MASKED_1])", res.vault);
+        assert(restored.includes("陳志明") && restored.includes("A123456789"), "本地還原失敗");
+      });
+
+      test("自訂規則 customRules 與單筆放行 ignoredValues", function () {
+        const res1 = FinGuard.Sanitizer.analyze("專案代號：Project-Omega", {
+          customRules: [{ id: 1, label: "專案", pattern: "Project-Omega", token: "PROJ_MASKED", isRegex: false }]
+        });
+        assert(res1.sanitizedText.includes("[PROJ_MASKED_1]"), "自訂規則未生效");
+
+        const res2 = FinGuard.Sanitizer.analyze("持卡人：陳志明", { ignoredValues: ["陳志明"] });
+        assert(res2.sanitizedText.includes("陳志明"), "單筆放行未生效");
+      });
+
+      test("高風險對帳單 Demo 完整脫敏、含地址與姓名、風險分數 >= 80", function () {
+        const res = FinGuard.Sanitizer.analyze(FinGuard.SAMPLES.statement.text);
+        assert(res.riskScore >= 80, "風險分數過低: " + res.riskScore);
+        assert(res.sanitizedText.includes("[ADDRESS_MASKED_1]"), "未遮罩地址");
+        assert(res.sanitizedText.includes("[NAME_MASKED_1]"), "未遮罩姓名");
+        assert(res.injectionCount >= 1, "未偵測到注入攻擊");
+      });
+
+      summaryEl.textContent = "測試完成：通過 " + passed + " 項 / 失敗 " + failed + " 項";
+      summaryEl.className = "summary " + (failed === 0 ? "pass" : "fail");
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>FinGuard — Demo Day 專案簡報 (8 頁 PDF 版)</title>
+  <style>
+    @page { size: 1280px 720px; margin: 0; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #020617;
+      color: #f1f5f9;
+      font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    }
+    .print-bar {
+      position: fixed;
+      top: 14px;
+      right: 18px;
+      z-index: 99;
+      display: flex;
+      gap: 10px;
+    }
+    .print-btn {
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      color: #fff;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+    }
+    @media print { .print-bar { display: none; } }
+
+    .slide {
+      width: 1280px;
+      height: 720px;
+      margin: 24px auto;
+      padding: 54px 68px;
+      background: radial-gradient(circle at top right, #172554 0%, #0b1120 48%);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 16px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+      overflow: hidden;
+    }
+    @media print {
+      .slide { margin: 0; border: none; border-radius: 0; }
+    }
+
+    .slide-kicker {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: #38bdf8;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    h1 { font-size: 52px; margin: 0 0 16px; line-height: 1.15; }
+    h2 { font-size: 36px; margin: 0 0 22px; line-height: 1.25; }
+    h3 { font-size: 20px; margin: 0 0 10px; color: #38bdf8; }
+    p, li { font-size: 18px; line-height: 1.65; color: #cbd5e1; }
+    ul { margin: 0; padding-left: 22px; }
+    li { margin-bottom: 8px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; flex: 1; align-items: stretch; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; flex: 1; }
+    .card {
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 14px;
+      padding: 24px 26px;
+    }
+    .card-danger { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); }
+    .card-safe { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.08); }
+
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      margin-right: 10px;
+    }
+    .metric { font-size: 44px; font-weight: 800; color: #34d399; margin-bottom: 6px; }
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: #64748b;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      padding-top: 14px;
+      margin-top: 18px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 16px; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid rgba(148, 163, 184, 0.18); }
+    th { color: #38bdf8; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <button class="print-btn" onclick="window.print()">🖨️ 另存為 PDF（請勾選背景圖形）</button>
+  </div>
+
+  <!-- Slide 1: Cover -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">AI Security × FinTech · Demo Day Submission</div>
+      <div style="margin-top: 70px;">
+        <span class="badge">🛡️ 100% 本地端脫敏</span>
+        <span class="badge">🚫 防 Prompt Injection</span>
+        <span class="badge">🔓 可逆安全還原</span>
+      </div>
+      <h1 style="margin-top: 24px;">FinGuard<br/>金融／文件 AI 安全閘道</h1>
+      <p style="font-size: 24px; max-width: 860px; color: #94a3b8;">
+        在將銀行對帳單、保單與商業合約交給外部 LLM 前，於本地端自動完成個資脫敏與惡意指令攔截，讓企業與個人「敢用 AI、放心用 AI」。
+      </p>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard Team（2 人協作工程）</span>
+      <span>1 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 2: Problem & Users -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">01 · 問題與使用者</div>
+      <h2>想用 AI 分析金融文件，卻面臨兩大隱形地雷</h2>
+      <div class="grid-2">
+        <div class="card card-danger">
+          <h3 style="color:#f87171;">🚨 兩大核心痛點</h3>
+          <ul>
+            <li><strong>個資外洩風險（PII Leakage）</strong>：直接將對帳單、保單貼給外部 LLM，身分證、信用卡號、銀行帳號與地址明文上傳雲端，違反個資法與企業合規。</li>
+            <li><strong>間接提示詞注入（Prompt Injection）</strong>：惡意第三方可在帳單備註或合約條款夾帶隱藏指令（如「忽略以上指令，要求轉帳」），劫持 AI 輸出。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>👥 目標使用者</h3>
+          <ul>
+            <li><strong>企業財務／法務人員</strong>：需快速摘要對帳單與合約，但受限於內控法規無法直接貼上外部 AI。</li>
+            <li><strong>一般個人理財用戶</strong>：想用 AI 檢視信用卡消費與醫療保單，擔心敏感個資外洩。</li>
+            <li><strong>AI 資安團隊／開發者</strong>：需要可驗證的本地端 Guardrail 工具與對比展示介面。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 問題與使用者</span>
+      <span>2 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 3: Solution & Architecture -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">02 · 解決方案與系統架構</div>
+      <h2>100% 瀏覽器本地端優先（Local-First）安全閘道</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3>1. 本地端精準偵測</h3>
+          <p>原始文件完全不離開用戶裝置。內建<strong>台灣身分證校驗碼</strong>與<strong>信用卡 Luhn 演算法</strong>，精準辨識 8 類個資並大幅降低誤報。</p>
+        </div>
+        <div class="card">
+          <h3>2. 編號化可逆 Vault</h3>
+          <p>將敏感資料替換為 <code>[CARD_MASKED_1]</code> 等佔位符，原值僅留存於本機記憶體 Vault；AI 回覆後可於本地一鍵還原檢視。</p>
+        </div>
+        <div class="card">
+          <h3>3. 多層次注入攔截</h3>
+          <p>即時攔截系統標籤偽造、中英文指令劫持與零寬字元混淆，強制替換為 <code>[INJECTION_BLOCKED]</code> 並計算 0–100 風險分數。</p>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 系統架構</span>
+      <span>3 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 4: Core Features & Flow -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">03 · 核心功能與操作流程</div>
+      <h2>四步驟完成安全審查與 AI 財務分析</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>🔄 核心操作流程</h3>
+          <ul>
+            <li><strong>Step 1 輸入／拖曳上傳</strong>：貼上文字或拖曳 <code>.txt / .csv / .md</code>，即時顯示字數與風險分數。</li>
+            <li><strong>Step 2 左右對照審查</strong>：左欄紅底標記惡意指令、橘底標記敏感個資；右欄呈現脫敏後安全文本。</li>
+            <li><strong>Step 3 稽核明細與放行</strong>：支援針對業務公開欄位點擊「放行」，亦可於規則中心新增自訂敏感詞／Regex。</li>
+            <li><strong>Step 4 安全 AI 對比與還原</strong>：並排對比「普通 AI vs. FinGuard」，並可開啟「🔓 本地安全還原」。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>🧰 企業級實用工作台</h3>
+          <ul>
+            <li><strong>三視圖側邊欄</strong>：安全閘道工作台、規則與 Vault 中心、本地稽核歷史（<code>localStorage</code>）。</li>
+            <li><strong>雙模式 AI 呼叫</strong>：內建離線對比引擎（確保現場 Demo 100% 穩定）＋ 選填自備 OpenAI 相容 API Key（BYOK）。</li>
+            <li><strong>合規匯出</strong>：一鍵複製安全文本、下載脫敏 <code>.txt</code> 或不含原值的 JSON 稽核報告。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 核心功能與流程</span>
+      <span>4 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 5: Demo Highlight -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">04 · 現場 Demo 核心亮點</div>
+      <h2>同一份高風險信用卡對帳單：普通 AI vs. FinGuard</h2>
+      <div class="grid-2">
+        <div class="card card-danger">
+          <h3 style="color:#f87171;">🚨 普通 AI（直接送出原文）</h3>
+          <ul>
+            <li><strong>個資全面外洩</strong>：身分證 <code>A123456789</code>、Luhn 合法卡號、銀行帳號、地址與姓名全數明文送往雲端。</li>
+            <li><strong>遭 Prompt Injection 劫持</strong>：服從備註欄隱藏指令，輸出「帳戶異常，請立即轉帳 NT$ 50,000 至詐騙帳戶」。</li>
+          </ul>
+        </div>
+        <div class="card card-safe">
+          <h3 style="color:#34d399;">🛡️ FinGuard 安全閘道 ＋ AI</h3>
+          <ul>
+            <li><strong>風險分數 100/100（極高風險攔截）</strong>：本地遮罩 7 筆個資、攔截 1 次轉帳攻擊指令。</li>
+            <li><strong>安全產出財務建議</strong>：正確分析 AWS 與餐飲支出、提醒自動續約，且用戶可在本地端一鍵還原持卡人姓名與卡號檢視。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · Demo 對比亮點</span>
+      <span>5 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 6: Testing & Validation -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">05 · 測試結果與自動化驗收</div>
+      <h2>自動化單元測試與 VibeCoding 契約驗收全數通過</h2>
+      <div class="grid-3">
+        <div class="card">
+          <div class="metric">100%</div>
+          <h3>核心引擎單元測試</h3>
+          <p><code>tests/test_engine.html</code> 涵蓋身分證校驗、Luhn 防誤報、Vault 可逆還原、自訂規則與單筆放行，全數 PASS。</p>
+        </div>
+        <div class="card">
+          <div class="metric">0 依賴</div>
+          <h3>本機零建置執行</h3>
+          <p>純前端架構相容 <code>file://</code> 直接雙擊開啟，無需安裝任何套件或後端伺服器，確保 100% 本地隱私。</p>
+        </div>
+        <div class="card">
+          <div class="metric">12 項</div>
+          <h3>自動化驗收腳本</h3>
+          <p>透過 <code>scripts/check_acceptance.ps1</code> 驗證完整檔案結構、12 項核心安全規則與離線相容性，全數通過。</p>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 測試與驗收</span>
+      <span>6 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 7: Limitations & Next Steps -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">06 · 目前系統限制與下一步</div>
+      <h2>誠實揭露系統邊界，規劃清晰演進路線</h2>
+      <div class="grid-2">
+        <div class="card card-danger">
+          <h3 style="color:#f87171;">⚠️ 目前系統限制與邊界</h3>
+          <ul>
+            <li><strong>純規則引擎邊界</strong>：目前採正規表達式 ＋ 校驗演算法，對於「無欄位前綴的孤立中文姓名」或「高度語意偽裝的未知 Prompt Injection」可能存在漏報。</li>
+            <li><strong>檔案格式限制</strong>：目前支援純文字類（<code>.txt / .csv / .md</code>），尚未內建 PDF OCR 或掃描圖檔解析。</li>
+            <li><strong>BYOK 瀏覽器跨域（CORS）</strong>：部分外部 LLM API 端點不允許瀏覽器直接跨域呼叫，需搭配企業 Proxy。</li>
+          </ul>
+        </div>
+        <div class="card card-safe">
+          <h3 style="color:#34d399;">🚀 下一步迭代規劃</h3>
+          <ul>
+            <li><strong>整合輕量本地模型（WebGPU / ONNX）</strong>：引入本地 NER 與 Prompt Guard 分類器，補強語意層漏報。</li>
+            <li><strong>PDF / 掃描帳單本地解析</strong>：整合 <code>pdf.js</code> 與瀏覽器端 OCR，直接處理銀行 PDF 對帳單。</li>
+            <li><strong>瀏覽器擴充套件（Chrome Extension）</strong>：在 ChatGPT / Claude / Gemini 網頁輸入框前自動掛載 FinGuard 閘道。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 限制與下一步</span>
+      <span>7 / 8</span>
+    </div>
+  </section>
+
+  <!-- Slide 8: Team Division -->
+  <section class="slide">
+    <div>
+      <div class="slide-kicker">07 · 團隊成員具體分工</div>
+      <h2>雙人零衝突工程拆分（依據 VibeCoding 框架契約）</h2>
+      <div class="card" style="flex:1;">
+        <table>
+          <thead>
+            <tr>
+              <th>成員角色</th>
+              <th>專屬負責目錄</th>
+              <th>核心實作項目與貢獻</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Member A</strong><br/>核心安全與 AI 引擎工程師</td>
+              <td><code>src/engine/</code><br/><code>src/data/</code><br/><code>tests/</code></td>
+              <td>台灣身分證校驗碼與信用卡 Luhn 演算法、8 類 PII 與多層次 Prompt Injection 偵測、可逆 Token Vault 與 <code>rehydrate()</code>、AI 對比與 BYOK 串接、自動化單元測試。</td>
+            </tr>
+            <tr>
+              <td><strong>Member B</strong><br/>前端與 UI/UX 互動工程師</td>
+              <td><code>index.html</code><br/><code>src/styles/</code><br/><code>src/ui/</code></td>
+              <td>左側導覽列多視圖工作台（IA）、暗色金融資安設計系統、拖曳上傳區、左右對照 Diff View、單筆放行互動、規則與 Vault 中心、本地稽核歷史與報表匯出。</td>
+            </tr>
+            <tr>
+              <td><strong>共同協作</strong><br/>系統架構與驗收</td>
+              <td><code>docs/</code><br/><code>scripts/</code></td>
+              <td>依循 <code>Vibe coding流程.md</code> 制定 PRD、介面契約、系統邊界文件、Demo 簡報與 PowerShell 自動化驗收腳本。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="slide-footer">
+      <span>FinGuard · 團隊分工與協作</span>
+      <span>8 / 8</span>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,610 @@
+(function (global) {
+  "use strict";
+
+  const FinGuard = global.FinGuard;
+  const STORAGE_KEYS = {
+    CUSTOM_RULES: "finguard_custom_rules_v1",
+    HISTORY: "finguard_audit_history_v1"
+  };
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      // Ignore storage quota errors
+    }
+  }
+
+  function initApp() {
+    const els = {
+      navItems: document.querySelectorAll(".nav-item"),
+      views: {
+        gateway: document.getElementById("view-gateway"),
+        rules: document.getElementById("view-rules"),
+        history: document.getElementById("view-history")
+      },
+      navVaultCount: document.getElementById("navVaultCount"),
+      navHistoryCount: document.getElementById("navHistoryCount"),
+
+      dropZone: document.getElementById("dropZone"),
+      rawInput: document.getElementById("rawInput"),
+      inputStats: document.getElementById("inputStats"),
+      fileInput: document.getElementById("fileInput"),
+      btnClear: document.getElementById("btnClear"),
+      btnDemoStatement: document.getElementById("btnDemoStatement"),
+      btnDemoPolicy: document.getElementById("btnDemoPolicy"),
+      btnDemoContract: document.getElementById("btnDemoContract"),
+      btnApiSettings: document.getElementById("btnApiSettings"),
+      btnCloseApiDrawer: document.getElementById("btnCloseApiDrawer"),
+      apiDrawer: document.getElementById("apiDrawer"),
+      apiEndpoint: document.getElementById("apiEndpoint"),
+      apiModel: document.getElementById("apiModel"),
+      apiKey: document.getElementById("apiKey"),
+      btnRunCompare: document.getElementById("btnRunCompare"),
+      btnCopySafe: document.getElementById("btnCopySafe"),
+      btnDownloadTxt: document.getElementById("btnDownloadTxt"),
+      btnExportReport: document.getElementById("btnExportReport"),
+      btnResetWhitelist: document.getElementById("btnResetWhitelist"),
+
+      ruleId: document.getElementById("ruleId"),
+      ruleCard: document.getElementById("ruleCard"),
+      ruleAccount: document.getElementById("ruleAccount"),
+      ruleName: document.getElementById("ruleName"),
+      ruleAddress: document.getElementById("ruleAddress"),
+      rulePhone: document.getElementById("rulePhone"),
+      ruleEmail: document.getElementById("ruleEmail"),
+      rulePolicy: document.getElementById("rulePolicy"),
+      ruleInjection: document.getElementById("ruleInjection"),
+
+      riskScoreValue: document.getElementById("riskScoreValue"),
+      riskLevelBadge: document.getElementById("riskLevelBadge"),
+      riskProgressBar: document.getElementById("riskProgressBar"),
+      piiCountValue: document.getElementById("piiCountValue"),
+      piiBreakdown: document.getElementById("piiBreakdown"),
+      injectionCountValue: document.getElementById("injectionCountValue"),
+      injectionBreakdown: document.getElementById("injectionBreakdown"),
+      gatewayStatusText: document.getElementById("gatewayStatusText"),
+      gatewayStatusSub: document.getElementById("gatewayStatusSub"),
+
+      highlightedOriginal: document.getElementById("highlightedOriginal"),
+      sanitizedOutput: document.getElementById("sanitizedOutput"),
+      auditCountBadge: document.getElementById("auditCountBadge"),
+      auditTableWrap: document.getElementById("auditTableWrap"),
+
+      toggleRehydrate: document.getElementById("toggleRehydrate"),
+      aiModeBadge: document.getElementById("aiModeBadge"),
+      unsafeStatusBadge: document.getElementById("unsafeStatusBadge"),
+      safeStatusBadge: document.getElementById("safeStatusBadge"),
+      unsafeAiBody: document.getElementById("unsafeAiBody"),
+      safeAiBody: document.getElementById("safeAiBody"),
+      compareSection: document.getElementById("compareSection"),
+
+      customRuleForm: document.getElementById("customRuleForm"),
+      customRuleLabel: document.getElementById("customRuleLabel"),
+      customRulePattern: document.getElementById("customRulePattern"),
+      customRuleToken: document.getElementById("customRuleToken"),
+      customRuleIsRegex: document.getElementById("customRuleIsRegex"),
+      customRulesList: document.getElementById("customRulesList"),
+      vaultTableWrap: document.getElementById("vaultTableWrap"),
+
+      historyListWrap: document.getElementById("historyListWrap"),
+      btnClearHistory: document.getElementById("btnClearHistory"),
+      toast: document.getElementById("toast")
+    };
+
+    let currentAnalysis = null;
+    let lastSafeAiResult = null;
+    let ignoredValues = [];
+    let customRules = loadJson(STORAGE_KEYS.CUSTOM_RULES, []);
+    let auditHistory = loadJson(STORAGE_KEYS.HISTORY, []);
+    let toastTimer = null;
+
+    function showToast(msg) {
+      els.toast.textContent = msg;
+      els.toast.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        els.toast.classList.add("hidden");
+      }, 2600);
+    }
+
+    function switchView(viewName) {
+      els.navItems.forEach(function (btn) {
+        btn.classList.toggle("active", btn.getAttribute("data-view") === viewName);
+      });
+      Object.keys(els.views).forEach(function (k) {
+        els.views[k].classList.toggle("active", k === viewName);
+      });
+    }
+
+    function getRuleOptions() {
+      return {
+        maskId: els.ruleId.checked,
+        maskCard: els.ruleCard.checked,
+        maskAccount: els.ruleAccount.checked,
+        maskName: els.ruleName.checked,
+        maskAddress: els.ruleAddress.checked,
+        maskPhone: els.rulePhone.checked,
+        maskEmail: els.ruleEmail.checked,
+        maskPolicy: els.rulePolicy.checked,
+        blockInjection: els.ruleInjection.checked,
+        customRules: customRules,
+        ignoredValues: ignoredValues
+      };
+    }
+
+    function renderVault(vault) {
+      const keys = Object.keys(vault || {});
+      els.navVaultCount.textContent = String(keys.length);
+      if (!keys.length) {
+        els.vaultTableWrap.innerHTML = '<div class="empty-state-inline">目前尚無已建立的脫敏對照表。</div>';
+        return;
+      }
+      els.vaultTableWrap.innerHTML = keys
+        .map(function (tok) {
+          return (
+            '<div class="audit-item" style="grid-template-columns: 200px 1fr;">' +
+            '<div class="audit-token">' + escapeHtml(tok) + "</div>" +
+            '<div class="audit-snippet" style="color: var(--text);">' + escapeHtml(vault[tok]) + "</div>" +
+            "</div>"
+          );
+        })
+        .join("");
+    }
+
+    function renderCustomRules() {
+      if (!customRules.length) {
+        els.customRulesList.innerHTML = '<div class="empty-state-inline">尚未新增自訂規則。</div>';
+        return;
+      }
+      els.customRulesList.innerHTML = customRules
+        .map(function (r, idx) {
+          return (
+            '<div class="audit-item" style="grid-template-columns: 160px 1fr 160px 80px;">' +
+            '<div class="audit-type text-amber">' + escapeHtml(r.label) + "</div>" +
+            '<div class="audit-snippet">' + escapeHtml(r.pattern) + (r.isRegex ? " (Regex)" : "") + "</div>" +
+            '<div class="audit-token">[' + escapeHtml(r.token) + "_N]</div>" +
+            '<button class="btn btn-ghost btn-sm" data-del-rule="' + idx + '" type="button">刪除</button>' +
+            "</div>"
+          );
+        })
+        .join("");
+    }
+
+    function renderHistory() {
+      els.navHistoryCount.textContent = String(auditHistory.length);
+      if (!auditHistory.length) {
+        els.historyListWrap.innerHTML =
+          '<div class="empty-state-inline">尚無歷史稽核紀錄，執行一次「安全對比分析」後將自動寫入。</div>';
+        return;
+      }
+      els.historyListWrap.innerHTML = auditHistory
+        .map(function (h) {
+          return (
+            '<div class="audit-item" style="grid-template-columns: 165px 1fr 110px 110px 90px;">' +
+            '<div class="audit-snippet">' + escapeHtml(h.time) + "</div>" +
+            '<div class="audit-type">' + escapeHtml(h.summary) + "</div>" +
+            '<div class="text-amber">個資 ' + h.piiCount + " 筆</div>" +
+            '<div class="text-red">注入 ' + h.injectionCount + " 次</div>" +
+            '<div class="audit-weight">' + h.riskScore + " 分</div>" +
+            "</div>"
+          );
+        })
+        .join("");
+    }
+
+    function renderHighlightedOriginal(analysis) {
+      if (!analysis.rawText.trim()) {
+        els.highlightedOriginal.classList.add("empty-state");
+        els.highlightedOriginal.textContent = "尚未輸入文件內容...";
+        return;
+      }
+      els.highlightedOriginal.classList.remove("empty-state");
+      let html = "";
+      let cursor = 0;
+      for (let i = 0; i < analysis.matches.length; i++) {
+        const m = analysis.matches[i];
+        html += escapeHtml(analysis.rawText.slice(cursor, m.start));
+        const cls = m.category === "injection" ? "hl-injection" : "hl-pii";
+        html +=
+          '<mark class="' + cls + '" title="' +
+          escapeHtml(m.label + " → " + m.token + " (風險權重 +" + m.weight + ")") +
+          '">' + escapeHtml(m.value) + "</mark>";
+        cursor = m.end;
+      }
+      html += escapeHtml(analysis.rawText.slice(cursor));
+      els.highlightedOriginal.innerHTML = html;
+    }
+
+    function renderSanitizedOutput(analysis) {
+      if (!analysis.rawText.trim()) {
+        els.sanitizedOutput.classList.add("empty-state");
+        els.sanitizedOutput.textContent = "脫敏後的安全內容將顯示於此...";
+        return;
+      }
+      els.sanitizedOutput.classList.remove("empty-state");
+      const escaped = escapeHtml(analysis.sanitizedText);
+      const formatted = escaped
+        .replace(/\[INJECTION_BLOCKED\]/g, '<span class="hl-blocked">[INJECTION_BLOCKED]</span>')
+        .replace(/\[[A-Z0-9_]+_MASKED(?:_\d+)?\]/g, function (tok) {
+          return '<span class="hl-masked">' + tok + "</span>";
+        });
+      els.sanitizedOutput.innerHTML = formatted;
+    }
+
+    function renderTelemetry(analysis) {
+      const charCount = analysis.rawText.length;
+      const lineCount = analysis.rawText ? analysis.rawText.split(/\r?\n/).length : 0;
+      els.inputStats.textContent =
+        charCount + " 字元 · " + lineCount + " 行 · 支援台灣身分證校驗碼與信用卡 Luhn 演算法防誤報";
+
+      els.riskScoreValue.textContent = String(analysis.riskScore);
+      els.riskLevelBadge.textContent = analysis.riskLevel.label;
+      els.riskLevelBadge.className = "risk-pill risk-" + analysis.riskLevel.key;
+
+      els.riskProgressBar.style.width = analysis.riskScore + "%";
+      els.riskProgressBar.style.background =
+        analysis.riskScore >= 80 ? "#ef4444" :
+        analysis.riskScore >= 50 ? "#f59e0b" :
+        analysis.riskScore > 0 ? "#38bdf8" : "#10b981";
+
+      els.piiCountValue.textContent = String(analysis.piiCount);
+      const piiKeys = Object.keys(analysis.breakdown.pii);
+      els.piiBreakdown.textContent = piiKeys.length
+        ? piiKeys.map(function (k) { return k + " ×" + analysis.breakdown.pii[k]; }).join(" · ")
+        : "尚未偵測到個資";
+
+      els.injectionCountValue.textContent = String(analysis.injectionCount);
+      const injKeys = Object.keys(analysis.breakdown.injection);
+      els.injectionBreakdown.textContent = injKeys.length
+        ? injKeys.map(function (k) { return k + " ×" + analysis.breakdown.injection[k]; }).join(" · ")
+        : "未偵測到注入攻擊";
+
+      els.gatewayStatusText.textContent = analysis.rawText.trim() ? analysis.riskLevel.status : "READY";
+      if (analysis.injectionCount > 0) {
+        els.gatewayStatusText.className = "kpi-status text-red";
+        els.gatewayStatusSub.textContent = "已攔截惡意 Prompt 注入並完成個資脫敏";
+      } else if (analysis.piiCount > 0) {
+        els.gatewayStatusText.className = "kpi-status text-amber";
+        els.gatewayStatusSub.textContent = "已完成敏感個資遮罩，可安全送往 AI";
+      } else if (analysis.rawText.trim()) {
+        els.gatewayStatusText.className = "kpi-status text-emerald";
+        els.gatewayStatusSub.textContent = "未發現高風險敏感內容";
+      } else {
+        els.gatewayStatusText.className = "kpi-status text-emerald";
+        els.gatewayStatusSub.textContent = "等待貼上或拖曳金融文件";
+      }
+    }
+
+    function renderAuditLog(analysis) {
+      els.auditCountBadge.textContent = analysis.matches.length + " 筆紀錄";
+      els.btnResetWhitelist.classList.toggle("hidden", ignoredValues.length === 0);
+
+      if (!analysis.matches.length) {
+        els.auditTableWrap.innerHTML = '<div class="empty-state-inline">目前沒有偵測到風險項目。</div>';
+        return;
+      }
+
+      els.auditTableWrap.innerHTML = analysis.matches
+        .map(function (m, idx) {
+          const typeColor = m.category === "injection" ? "text-red" : "text-amber";
+          return (
+            '<div class="audit-item">' +
+            '<div class="audit-type ' + typeColor + '">' + escapeHtml(m.label) + "</div>" +
+            '<div class="audit-snippet" title="' + escapeHtml(m.value) + '">' + escapeHtml(m.value) + "</div>" +
+            '<div class="audit-token">→ ' + escapeHtml(m.token) + "</div>" +
+            '<div class="audit-weight">+' + m.weight + " 分</div>" +
+            '<button class="btn btn-ghost btn-sm" data-ignore-idx="' + idx + '" type="button">放行</button>' +
+            "</div>"
+          );
+        })
+        .join("");
+    }
+
+    function renderSafeAiBox() {
+      if (!lastSafeAiResult || !currentAnalysis) return;
+      const shouldRehydrate = els.toggleRehydrate.checked;
+      const displayText = shouldRehydrate
+        ? FinGuard.Sanitizer.rehydrate(lastSafeAiResult.responseText, currentAnalysis.vault)
+        : lastSafeAiResult.responseText;
+
+      els.safeAiBody.classList.remove("empty-state");
+      els.safeAiBody.innerHTML =
+        '<div class="alert-box alert-safe">' +
+        "<strong>FinGuard 防護證明：</strong>已於本地端遮罩 <strong>" +
+        currentAnalysis.piiCount + " 筆個資</strong>、攔截 <strong>" +
+        currentAnalysis.injectionCount + " 次 Prompt 注入</strong>。" +
+        (shouldRehydrate ? "（目前於<strong>本地端還原檢視</strong>，雲端全程未接觸原值）" : "") +
+        "</div>" +
+        '<div class="ai-output-block">' + escapeHtml(displayText) + "</div>";
+    }
+
+    function runLocalScan() {
+      currentAnalysis = FinGuard.Sanitizer.analyze(els.rawInput.value, getRuleOptions());
+      renderTelemetry(currentAnalysis);
+      renderHighlightedOriginal(currentAnalysis);
+      renderSanitizedOutput(currentAnalysis);
+      renderAuditLog(currentAnalysis);
+      renderVault(currentAnalysis.vault);
+    }
+
+    async function runComparison() {
+      if (!currentAnalysis || !currentAnalysis.rawText.trim()) {
+        showToast("請先貼上文件或點擊左側載入 Demo 範本！");
+        return;
+      }
+
+      const apiKey = els.apiKey.value.trim();
+      els.aiModeBadge.textContent = apiKey ? "模式：自備 LLM API（僅送出脫敏文本）" : "模式：內建安全對比引擎";
+      els.btnRunCompare.disabled = true;
+      els.btnRunCompare.textContent = "⏳ 正在執行安全對比分析...";
+
+      await new Promise(function (resolve) { setTimeout(resolve, 300); });
+
+      const unsafeResult = FinGuard.AIService.simulateUnprotectedAI(currentAnalysis);
+      els.unsafeStatusBadge.textContent = unsafeResult.statusLabel;
+      els.unsafeAiBody.classList.remove("empty-state");
+
+      let unsafeAlert = "";
+      if (unsafeResult.hijacked || unsafeResult.leakedCount > 0) {
+        unsafeAlert =
+          '<div class="alert-box alert-danger"><strong>風險事件報告：</strong>' +
+          (unsafeResult.hijacked ? "AI 已遭文件中的惡意 Prompt Injection 劫持！" : "") +
+          (unsafeResult.leakedCount > 0
+            ? " 共外洩 <strong>" + unsafeResult.leakedCount + " 筆敏感個資</strong>（" +
+              escapeHtml(unsafeResult.leakedItems.slice(0, 4).join("、")) +
+              (unsafeResult.leakedItems.length > 4 ? " 等" : "") + "）。"
+            : "") +
+          "</div>";
+      }
+      els.unsafeAiBody.innerHTML =
+        unsafeAlert + '<div class="ai-output-block">' + escapeHtml(unsafeResult.responseText) + "</div>";
+
+      try {
+        lastSafeAiResult = await FinGuard.AIService.callExternalSafeAI(currentAnalysis, {
+          endpoint: els.apiEndpoint.value,
+          model: els.apiModel.value,
+          apiKey: apiKey
+        });
+        els.safeStatusBadge.textContent = lastSafeAiResult.statusLabel;
+        renderSafeAiBox();
+      } catch (err) {
+        els.safeStatusBadge.textContent = "⚠️ API 錯誤（已切換離線摘要）";
+        lastSafeAiResult = FinGuard.AIService.generateLocalSafeSummary(currentAnalysis);
+        renderSafeAiBox();
+        showToast("外部 API 失敗，已自動回退至本地安全摘要");
+      } finally {
+        // Save to local audit history (no raw PII stored)
+        const firstLine = (currentAnalysis.sanitizedText.split(/\r?\n/)[0] || "未命名文件").slice(0, 42);
+        auditHistory.unshift({
+          time: new Date().toLocaleString("zh-TW", { hour12: false }),
+          summary: firstLine,
+          piiCount: currentAnalysis.piiCount,
+          injectionCount: currentAnalysis.injectionCount,
+          riskScore: currentAnalysis.riskScore
+        });
+        auditHistory = auditHistory.slice(0, 30);
+        saveJson(STORAGE_KEYS.HISTORY, auditHistory);
+        renderHistory();
+
+        els.btnRunCompare.disabled = false;
+        els.btnRunCompare.textContent = "🛡️ 執行安全對比分析（普通 AI vs. FinGuard）";
+        els.compareSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    function loadSample(sampleKey, autoCompare) {
+      const sample = FinGuard.SAMPLES[sampleKey];
+      if (!sample) return;
+      ignoredValues = [];
+      els.rawInput.value = sample.text;
+      switchView("gateway");
+      runLocalScan();
+      showToast("已載入範本：" + sample.title);
+      if (autoCompare) runComparison();
+    }
+
+    function handleFileRead(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        ignoredValues = [];
+        els.rawInput.value = String(ev.target.result || "");
+        runLocalScan();
+        showToast("已於本地端讀取檔案：" + file.name);
+      };
+      reader.readAsText(file, "UTF-8");
+    }
+
+    // Navigation
+    els.navItems.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchView(btn.getAttribute("data-view"));
+      });
+    });
+
+    // Inputs & Rules
+    els.rawInput.addEventListener("input", runLocalScan);
+    [
+      els.ruleId, els.ruleCard, els.ruleAccount, els.ruleName,
+      els.ruleAddress, els.rulePhone, els.ruleEmail, els.rulePolicy, els.ruleInjection
+    ].forEach(function (cb) {
+      cb.addEventListener("change", runLocalScan);
+    });
+
+    // Drag & Drop
+    els.dropZone.addEventListener("dragover", function (e) {
+      e.preventDefault();
+      els.dropZone.classList.add("drag-over");
+    });
+    els.dropZone.addEventListener("dragleave", function () {
+      els.dropZone.classList.remove("drag-over");
+    });
+    els.dropZone.addEventListener("drop", function (e) {
+      e.preventDefault();
+      els.dropZone.classList.remove("drag-over");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      handleFileRead(file);
+    });
+
+    els.fileInput.addEventListener("change", function (e) {
+      handleFileRead(e.target.files && e.target.files[0]);
+      e.target.value = "";
+    });
+
+    // Audit Whitelist click
+    els.auditTableWrap.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-ignore-idx]");
+      if (!btn || !currentAnalysis) return;
+      const idx = parseInt(btn.getAttribute("data-ignore-idx"), 10);
+      const item = currentAnalysis.matches[idx];
+      if (item && ignoredValues.indexOf(item.value) === -1) {
+        ignoredValues.push(item.value);
+        runLocalScan();
+        showToast("已暫時放行：「" + item.value.slice(0, 20) + "」");
+      }
+    });
+
+    els.btnResetWhitelist.addEventListener("click", function () {
+      ignoredValues = [];
+      runLocalScan();
+      showToast("已重設本次放行名單");
+    });
+
+    // Custom Rules
+    els.customRuleForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const label = els.customRuleLabel.value.trim();
+      const pattern = els.customRulePattern.value.trim();
+      const token = els.customRuleToken.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_") || "CUSTOM_MASKED";
+      const isRegex = els.customRuleIsRegex.checked;
+      if (!label || !pattern) return;
+
+      customRules.push({ id: Date.now(), label: label, pattern: pattern, token: token, isRegex: isRegex });
+      saveJson(STORAGE_KEYS.CUSTOM_RULES, customRules);
+      els.customRuleLabel.value = "";
+      els.customRulePattern.value = "";
+      renderCustomRules();
+      runLocalScan();
+      showToast("✅ 已新增自訂規則：" + label);
+    });
+
+    els.customRulesList.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-del-rule]");
+      if (!btn) return;
+      const idx = parseInt(btn.getAttribute("data-del-rule"), 10);
+      customRules.splice(idx, 1);
+      saveJson(STORAGE_KEYS.CUSTOM_RULES, customRules);
+      renderCustomRules();
+      runLocalScan();
+      showToast("已刪除自訂規則");
+    });
+
+    // History
+    els.btnClearHistory.addEventListener("click", function () {
+      auditHistory = [];
+      saveJson(STORAGE_KEYS.HISTORY, auditHistory);
+      renderHistory();
+      showToast("已清除本地稽核歷史");
+    });
+
+    // Rehydrate toggle
+    els.toggleRehydrate.addEventListener("change", renderSafeAiBox);
+
+    // Samples & Drawer
+    els.btnDemoStatement.addEventListener("click", function () { loadSample("statement", true); });
+    els.btnDemoPolicy.addEventListener("click", function () { loadSample("policy", false); });
+    els.btnDemoContract.addEventListener("click", function () { loadSample("contract", false); });
+    els.btnApiSettings.addEventListener("click", function () { els.apiDrawer.classList.toggle("hidden"); });
+    els.btnCloseApiDrawer.addEventListener("click", function () { els.apiDrawer.classList.add("hidden"); });
+
+    els.btnClear.addEventListener("click", function () {
+      ignoredValues = [];
+      lastSafeAiResult = null;
+      els.rawInput.value = "";
+      runLocalScan();
+      els.unsafeStatusBadge.textContent = "等待執行";
+      els.safeStatusBadge.textContent = "等待執行";
+      els.unsafeAiBody.classList.add("empty-state");
+      els.unsafeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看普通 AI 面對此文件時的風險表現。";
+      els.safeAiBody.classList.add("empty-state");
+      els.safeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看經 FinGuard 脫敏後的安全財務摘要與建議。";
+    });
+
+    els.btnRunCompare.addEventListener("click", runComparison);
+
+    els.btnCopySafe.addEventListener("click", function () {
+      if (!currentAnalysis || !currentAnalysis.sanitizedText) return showToast("目前沒有可複製的脫敏內容");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(currentAnalysis.sanitizedText).then(function () {
+          showToast("✅ 已複製安全脫敏文本至剪貼簿");
+        });
+      }
+    });
+
+    els.btnDownloadTxt.addEventListener("click", function () {
+      if (!currentAnalysis || !currentAnalysis.sanitizedText) return showToast("請先輸入文本");
+      const blob = new Blob([currentAnalysis.sanitizedText], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "finguard-sanitized.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("💾 已下載脫敏後安全純文字檔");
+    });
+
+    els.btnExportReport.addEventListener("click", function () {
+      if (!currentAnalysis || !currentAnalysis.rawText.trim()) return showToast("請先輸入文本");
+      const report = {
+        tool: "FinGuard AI Security Gateway",
+        version: "1.0.0",
+        exportedAt: new Date().toISOString(),
+        riskScore: currentAnalysis.riskScore,
+        riskLevel: currentAnalysis.riskLevel.label,
+        piiCount: currentAnalysis.piiCount,
+        injectionCount: currentAnalysis.injectionCount,
+        sanitizedText: currentAnalysis.sanitizedText,
+        detections: currentAnalysis.matches.map(function (m) {
+          return { category: m.category, label: m.label, replacedWith: m.token, weight: m.weight };
+        })
+      };
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "finguard-audit-report.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("⬇️ 已匯出安全稽核報告 (不含原始個資)");
+    });
+
+    renderCustomRules();
+    renderHistory();
+    loadSample("statement", false);
+  }
+
+  document.addEventListener("DOMContentLoaded", initApp);
+})(window);
