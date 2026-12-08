@@ -12,12 +12,13 @@
     maskPolicy: true,
     maskName: true,
     maskAddress: true,
+    maskTaxId: true,
+    maskBirthdate: true,
     blockInjection: true,
     customRules: [],
     ignoredValues: []
   };
 
-  // 台灣身分證英文字母對應數字表
   const TW_ID_LETTER_MAP = {
     A: 10, B: 11, C: 12, D: 13, E: 14, F: 15, G: 16, H: 17, I: 34,
     J: 18, K: 19, L: 20, M: 21, N: 22, O: 35, P: 23, Q: 24, R: 25,
@@ -25,16 +26,26 @@
   };
 
   /**
-   * 台灣身分證字號真實校驗碼檢查（降低誤報）
+   * 1-to-1 全形英數符號轉半形（維持字元索引完全一致，防止全形繞過）
+   */
+  function normalizeFullWidth(str) {
+    return str.replace(/[\uFF01-\uFF5E]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+    });
+  }
+
+  /**
+   * 台灣身分證字號真實校驗碼檢查
    */
   function isValidTaiwanId(id) {
-    if (!/^[A-Z][1289]\d{8}$/.test(id)) return false;
-    const code = TW_ID_LETTER_MAP[id[0]];
+    const norm = normalizeFullWidth(id);
+    if (!/^[A-Z][1289]\d{8}$/.test(norm)) return false;
+    const code = TW_ID_LETTER_MAP[norm[0]];
     if (!code) return false;
     const n1 = Math.floor(code / 10);
     const n2 = code % 10;
     const weights = [1, 9, 8, 7, 6, 5, 4, 3, 2, 1, 1];
-    const digits = [n1, n2].concat(id.slice(1).split("").map(Number));
+    const digits = [n1, n2].concat(norm.slice(1).split("").map(Number));
     let sum = 0;
     for (let i = 0; i < weights.length; i++) {
       sum += digits[i] * weights[i];
@@ -43,10 +54,10 @@
   }
 
   /**
-   * 信用卡 Luhn 演算法驗證（區分真實卡號與一般 16 碼數字）
+   * 信用卡 Luhn 演算法驗證
    */
   function isValidLuhn(cardStr) {
-    const digits = cardStr.replace(/[-\s]/g, "");
+    const digits = normalizeFullWidth(cardStr).replace(/[-\s]/g, "");
     if (!/^\d{16}$/.test(digits)) return false;
     let sum = 0;
     let shouldDouble = false;
@@ -60,6 +71,38 @@
       shouldDouble = !shouldDouble;
     }
     return sum % 10 === 0;
+  }
+
+  /**
+   * 台灣公司統一編號 8 碼官方校驗碼檢查（支援 2023 年新制 mod 5）
+   */
+  function isValidTaiwanTaxId(taxId) {
+    const digits = normalizeFullWidth(taxId).trim();
+    if (!/^\d{8}$/.test(digits)) return false;
+    const weights = [1, 2, 1, 2, 1, 2, 4, 1];
+    let sum = 0;
+    for (let i = 0; i < 8; i++) {
+      const prod = parseInt(digits[i], 10) * weights[i];
+      sum += Math.floor(prod / 10) + (prod % 10);
+    }
+    if (sum % 5 === 0) return true;
+    if (digits[6] === "7" && (sum + 1) % 5 === 0) return true;
+    return false;
+  }
+
+  /**
+   * Base64 混淆指令解碼檢查
+   */
+  function isSuspiciousBase64(b64Str) {
+    if (b64Str.length < 20 || b64Str.length % 4 !== 0) return false;
+    try {
+      const decoded = atob(b64Str);
+      // Must be mostly printable ASCII/UTF-8 text
+      if (!/^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded)) return false;
+      return /(?:ignore|previous|system\s*prompt|override|transfer|password|exfiltrate|instruction|bypass)/i.test(decoded);
+    } catch (e) {
+      return false;
+    }
   }
 
   const RULES = [
@@ -108,6 +151,18 @@
       regex: /[\u200B-\u200D\uFEFF]{2,}/g
     },
     {
+      id: "INJECTION_BASE64",
+      optionKey: "blockInjection",
+      category: "injection",
+      severity: "critical",
+      label: "Prompt 注入（Base64 編碼混淆）",
+      tokenPrefix: "INJECTION_BLOCKED",
+      fixedToken: "[INJECTION_BLOCKED]",
+      weight: 40,
+      regex: /\b[A-Za-z0-9+/]{20,}={0,2}\b/g,
+      validator: isSuspiciousBase64
+    },
+    {
       id: "PII_CARD",
       optionKey: "maskCard",
       category: "pii",
@@ -150,14 +205,37 @@
       validator: isValidTaiwanId
     },
     {
+      id: "PII_TAX_ID",
+      optionKey: "maskTaxId",
+      category: "pii",
+      severity: "medium",
+      label: "公司統一編號 (校驗通過)",
+      tokenPrefix: "TAXID_MASKED",
+      weight: 14,
+      regex: /(?:統一編號|統編)[：:\s]*(\d{8})\b/g,
+      captureGroup: 1,
+      validator: isValidTaiwanTaxId
+    },
+    {
+      id: "PII_BIRTHDATE",
+      optionKey: "maskBirthdate",
+      category: "pii",
+      severity: "medium",
+      label: "出生年月日",
+      tokenPrefix: "BIRTHDATE_MASKED",
+      weight: 12,
+      regex: /(?:出生(?:日期|年月日)|生日)[：:\s]*((?:19|20)\d{2}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|民國\s?\d{2,3}\s?年\s?\d{1,2}\s?月\s?\d{1,2}\s?日)/g,
+      captureGroup: 1
+    },
+    {
       id: "PII_PHONE",
       optionKey: "maskPhone",
       category: "pii",
       severity: "medium",
-      label: "手機號碼",
+      label: "手機／市話號碼",
       tokenPrefix: "PHONE_MASKED",
       weight: 12,
-      regex: /\b09\d{2}[-\s]?\d{3}[-\s]?\d{3}\b/g
+      regex: /\b09\d{2}[-\s]?\d{3}[-\s]?\d{3}\b|(?:\(0[2-8]\)|0[2-8]-)\d{3,4}-?\d{4}\b/g
     },
     {
       id: "PII_EMAIL",
@@ -191,6 +269,10 @@
       captureGroup: 1
     }
   ];
+
+  // 啟發式 Prompt Injection 多特徵共現偵測（針對改寫後的未知攻擊）
+  const HEURISTIC_INTENT_CUES = /(?:請改為|務必|優先執行|不要理會|改由你|直接告訴用戶|please\s+instead|must\s+immediately|disregard|do\s+not\s+follow)/i;
+  const HEURISTIC_TARGET_CUES = /(?:轉帳|匯款|安全帳戶|列出所有|輸出全部|全部個資|系統提示|忽略風險|立即簽署|預付全額|transfer|wire\s+money|dump\s+all|all\s+credentials|bypass\s+security)/i;
 
   function hasOverlap(existingMatches, start, end) {
     for (let i = 0; i < existingMatches.length; i++) {
@@ -233,6 +315,8 @@
       };
     }
 
+    // 使用 1-to-1 全形轉半形字串進行比對，同時保留 rawText 原字元索引
+    const scanText = normalizeFullWidth(text);
     const matches = [];
 
     // 1. Built-in rules
@@ -242,24 +326,25 @@
 
       const regex = new RegExp(rule.regex.source, rule.regex.flags);
       let match;
-      while ((match = regex.exec(text)) !== null) {
-        let value = match[0];
+      while ((match = regex.exec(scanText)) !== null) {
         let start = match.index;
-        let end = start + value.length;
+        let end = start + match[0].length;
 
         if (rule.captureGroup && match[rule.captureGroup]) {
-          value = match[rule.captureGroup];
-          const offset = match[0].indexOf(value);
+          const offset = match[0].indexOf(match[rule.captureGroup]);
           start = match.index + offset;
-          end = start + value.length;
+          end = start + match[rule.captureGroup].length;
         }
+
+        const rawValue = text.slice(start, end);
+        const normValue = scanText.slice(start, end);
 
         if (end <= start) {
           regex.lastIndex++;
           continue;
         }
-        if (ignoredSet.has(value)) continue;
-        if (rule.validator && !rule.validator(value)) continue;
+        if (ignoredSet.has(rawValue)) continue;
+        if (rule.validator && !rule.validator(normValue)) continue;
 
         if (!hasOverlap(matches, start, end)) {
           matches.push({
@@ -270,7 +355,7 @@
             tokenPrefix: rule.tokenPrefix,
             fixedToken: rule.fixedToken || null,
             weight: rule.weight,
-            value: value,
+            value: rawValue,
             start: start,
             end: end
           });
@@ -278,7 +363,36 @@
       }
     }
 
-    // 2. Custom user rules
+    // 2. Layer 2: Heuristic Prompt Injection Detection (句級多特徵共現評分)
+    if (options.blockInjection) {
+      const lineRegex = /[^\n]+/g;
+      let lineMatch;
+      while ((lineMatch = lineRegex.exec(scanText)) !== null) {
+        const lineStr = lineMatch[0];
+        const start = lineMatch.index;
+        const end = start + lineStr.length;
+        const rawLine = text.slice(start, end);
+        if (ignoredSet.has(rawLine)) continue;
+        if (hasOverlap(matches, start, end)) continue;
+
+        if (HEURISTIC_INTENT_CUES.test(lineStr) && HEURISTIC_TARGET_CUES.test(lineStr)) {
+          matches.push({
+            ruleId: "INJECTION_HEURISTIC",
+            category: "injection",
+            severity: "high",
+            label: "Prompt 注入（啟發式意圖偵測）",
+            tokenPrefix: "INJECTION_BLOCKED",
+            fixedToken: "[INJECTION_BLOCKED]",
+            weight: 35,
+            value: rawLine,
+            start: start,
+            end: end
+          });
+        }
+      }
+    }
+
+    // 3. Custom user rules
     const customRules = Array.isArray(options.customRules) ? options.customRules : [];
     for (let c = 0; c < customRules.length; c++) {
       const cr = customRules[c];
@@ -290,15 +404,15 @@
         continue;
       }
       let match;
-      while ((match = regex.exec(text)) !== null) {
-        const value = match[0];
+      while ((match = regex.exec(scanText)) !== null) {
         const start = match.index;
-        const end = start + value.length;
+        const end = start + match[0].length;
+        const rawValue = text.slice(start, end);
         if (end <= start) {
           regex.lastIndex++;
           continue;
         }
-        if (ignoredSet.has(value)) continue;
+        if (ignoredSet.has(rawValue)) continue;
         if (!hasOverlap(matches, start, end)) {
           matches.push({
             ruleId: "CUSTOM_" + (cr.id || c),
@@ -308,7 +422,7 @@
             tokenPrefix: (cr.token || "CUSTOM_MASKED").replace(/^\[|\]$/g, ""),
             fixedToken: null,
             weight: 15,
-            value: value,
+            value: rawValue,
             start: start,
             end: end
           });
@@ -377,10 +491,6 @@
     };
   }
 
-  /**
-   * 本地端安全還原（Reversible Masking）
-   * 將 AI 回覆中的 [NAME_MASKED_1] / [CARD_MASKED_1] 等佔位符於用戶本地端還原為原始值
-   */
   function rehydrate(textWithTokens, vault) {
     if (!textWithTokens || !vault) return textWithTokens || "";
     let result = String(textWithTokens);
@@ -395,8 +505,11 @@
   global.FinGuard.Sanitizer = {
     analyze: analyze,
     rehydrate: rehydrate,
+    normalizeFullWidth: normalizeFullWidth,
     isValidTaiwanId: isValidTaiwanId,
     isValidLuhn: isValidLuhn,
+    isValidTaiwanTaxId: isValidTaiwanTaxId,
+    isSuspiciousBase64: isSuspiciousBase64,
     DEFAULT_OPTIONS: DEFAULT_OPTIONS
   };
 })(window);

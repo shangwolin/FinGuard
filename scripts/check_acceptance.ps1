@@ -42,14 +42,14 @@ if ($missing.Count -gt 0) {
 
 # Verify core markers exist in sanitizer.js and index.html
 $sanitizer = Get-Content (Join-Path $root "src\engine\sanitizer.js") -Raw -Encoding UTF8
-$expectedTokens = @("ID_MASKED", "CARD_MASKED", "ACCOUNT_MASKED", "PHONE_MASKED", "EMAIL_MASKED", "POLICY_MASKED", "ADDRESS_MASKED", "NAME_MASKED", "[INJECTION_BLOCKED]", "isValidTaiwanId", "isValidLuhn", "rehydrate")
+$expectedTokens = @("ID_MASKED", "CARD_MASKED", "ACCOUNT_MASKED", "PHONE_MASKED", "EMAIL_MASKED", "POLICY_MASKED", "ADDRESS_MASKED", "NAME_MASKED", "TAXID_MASKED", "BIRTHDATE_MASKED", "[INJECTION_BLOCKED]", "isValidTaiwanId", "isValidLuhn", "isValidTaiwanTaxId", "isSuspiciousBase64", "normalizeFullWidth", "INJECTION_HEURISTIC", "rehydrate")
 foreach ($tok in $expectedTokens) {
     if ($sanitizer -notlike "*$tok*") {
         Write-Host "[FAIL] Sanitizer missing feature/token: $tok" -ForegroundColor Red
         exit 1
     }
 }
-Write-Host "[PASS] All 12 core tokens & security algorithms verified in sanitizer.js" -ForegroundColor Green
+Write-Host "[PASS] All 18 core tokens & Layer-2 security algorithms verified in sanitizer.js" -ForegroundColor Green
 
 $html = Get-Content (Join-Path $root "index.html") -Raw -Encoding UTF8
 if ($html -like '*type="module"*') {

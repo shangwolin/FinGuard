@@ -72,6 +72,8 @@
       rulePhone: document.getElementById("rulePhone"),
       ruleEmail: document.getElementById("ruleEmail"),
       rulePolicy: document.getElementById("rulePolicy"),
+      ruleTaxId: document.getElementById("ruleTaxId"),
+      ruleBirthdate: document.getElementById("ruleBirthdate"),
       ruleInjection: document.getElementById("ruleInjection"),
 
       riskScoreValue: document.getElementById("riskScoreValue"),
@@ -145,6 +147,8 @@
         maskPhone: els.rulePhone.checked,
         maskEmail: els.ruleEmail.checked,
         maskPolicy: els.rulePolicy.checked,
+        maskTaxId: els.ruleTaxId.checked,
+        maskBirthdate: els.ruleBirthdate.checked,
         blockInjection: els.ruleInjection.checked,
         customRules: customRules,
         ignoredValues: ignoredValues
@@ -225,7 +229,7 @@
         html += escapeHtml(analysis.rawText.slice(cursor, m.start));
         const cls = m.category === "injection" ? "hl-injection" : "hl-pii";
         html +=
-          '<mark class="' + cls + '" title="' +
+          '<mark class="' + cls + '" data-match-idx="' + i + '" title="' +
           escapeHtml(m.label + " → " + m.token + " (風險權重 +" + m.weight + ")") +
           '">' + escapeHtml(m.value) + "</mark>";
         cursor = m.end;
@@ -307,7 +311,7 @@
         .map(function (m, idx) {
           const typeColor = m.category === "injection" ? "text-red" : "text-amber";
           return (
-            '<div class="audit-item">' +
+            '<div class="audit-item audit-item-clickable" data-locate-idx="' + idx + '" title="點擊定位至左欄原文高風險處">' +
             '<div class="audit-type ' + typeColor + '">' + escapeHtml(m.label) + "</div>" +
             '<div class="audit-snippet" title="' + escapeHtml(m.value) + '">' + escapeHtml(m.value) + "</div>" +
             '<div class="audit-token">→ ' + escapeHtml(m.token) + "</div>" +
@@ -445,9 +449,31 @@
     els.rawInput.addEventListener("input", runLocalScan);
     [
       els.ruleId, els.ruleCard, els.ruleAccount, els.ruleName,
-      els.ruleAddress, els.rulePhone, els.ruleEmail, els.rulePolicy, els.ruleInjection
+      els.ruleAddress, els.rulePhone, els.ruleEmail, els.rulePolicy,
+      els.ruleTaxId, els.ruleBirthdate, els.ruleInjection
     ].forEach(function (cb) {
       cb.addEventListener("change", runLocalScan);
+    });
+
+    // Sync Scroll between Left (Original) and Right (Sanitized) Diff Views
+    let isSyncingScroll = false;
+    function syncScroll(source, target) {
+      if (isSyncingScroll) return;
+      isSyncingScroll = true;
+      const maxSource = source.scrollHeight - source.clientHeight;
+      const maxTarget = target.scrollHeight - target.clientHeight;
+      if (maxSource > 0 && maxTarget > 0) {
+        target.scrollTop = (source.scrollTop / maxSource) * maxTarget;
+      }
+      requestAnimationFrame(function () {
+        isSyncingScroll = false;
+      });
+    }
+    els.highlightedOriginal.addEventListener("scroll", function () {
+      syncScroll(els.highlightedOriginal, els.sanitizedOutput);
+    });
+    els.sanitizedOutput.addEventListener("scroll", function () {
+      syncScroll(els.sanitizedOutput, els.highlightedOriginal);
     });
 
     // Drag & Drop
@@ -470,16 +496,33 @@
       e.target.value = "";
     });
 
-    // Audit Whitelist click
+    // Audit Whitelist & Click-to-Locate
     els.auditTableWrap.addEventListener("click", function (e) {
       const btn = e.target.closest("[data-ignore-idx]");
-      if (!btn || !currentAnalysis) return;
-      const idx = parseInt(btn.getAttribute("data-ignore-idx"), 10);
-      const item = currentAnalysis.matches[idx];
-      if (item && ignoredValues.indexOf(item.value) === -1) {
-        ignoredValues.push(item.value);
-        runLocalScan();
-        showToast("已暫時放行：「" + item.value.slice(0, 20) + "」");
+      if (btn && currentAnalysis) {
+        const idx = parseInt(btn.getAttribute("data-ignore-idx"), 10);
+        const item = currentAnalysis.matches[idx];
+        if (item && ignoredValues.indexOf(item.value) === -1) {
+          ignoredValues.push(item.value);
+          runLocalScan();
+          showToast("已暫時放行：「" + item.value.slice(0, 20) + "」");
+        }
+        return;
+      }
+
+      const row = e.target.closest("[data-locate-idx]");
+      if (row) {
+        const idx = row.getAttribute("data-locate-idx");
+        const mark = els.highlightedOriginal.querySelector('mark[data-match-idx="' + idx + '"]');
+        if (mark) {
+          mark.scrollIntoView({ behavior: "smooth", block: "center" });
+          mark.classList.remove("hl-pulse");
+          void mark.offsetWidth;
+          mark.classList.add("hl-pulse");
+          setTimeout(function () {
+            mark.classList.remove("hl-pulse");
+          }, 1400);
+        }
       }
     });
 

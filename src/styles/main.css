@@ -356,6 +356,22 @@ body {
 .hl-masked { background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.55); color: #6ee7b7; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
 .hl-blocked { background: rgba(56, 189, 248, 0.18); border: 1px solid rgba(56, 189, 248, 0.55); color: #7dd3fc; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
 
+.hl-pulse {
+  outline: 2px solid #38bdf8;
+  box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.35);
+  transition: box-shadow 0.3s ease;
+}
+
+.audit-item-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.audit-item-clickable:hover {
+  border-color: var(--cyan);
+  background: rgba(56, 189, 248, 0.08);
+}
+
 /* Audit & Vault Lists */
 .audit-list { display: flex; flex-direction: column; gap: 7px; max-height: 260px; overflow-y: auto; }
 .audit-item {
