@@ -208,8 +208,8 @@
         <section class="panel audit-panel">
           <div class="panel-header">
             <div>
-              <h2>3. 攔截與脫敏稽核明細（支援單筆放行防誤報）</h2>
-              <p class="panel-desc">若特定詞彙屬於業務可公開資訊，可點擊右側「放行」將其加入本次白名單。</p>
+              <h2>3. 攔截與脫敏稽核明細</h2>
+              <p class="panel-desc">「放行」依原始值比對。同一份文件中，其他原始值完全相同的項目也會一併放行。</p>
             </div>
             <div class="panel-actions">
               <button id="btnResetWhitelist" class="btn btn-ghost btn-sm hidden" type="button">↩️ 重設放行名單</button>
@@ -313,7 +313,7 @@
           <div class="panel-header">
             <div>
               <h2>📜 本地稽核歷史紀錄（僅存於本機 localStorage）</h2>
-              <p class="panel-desc">記錄每次執行安全對比分析的時間、風險分數、遮罩與攔截統計（不儲存原始敏感明文）。</p>
+              <p class="panel-desc">安全對比分析完成後，只記錄時間、風險分數、個資遮罩與惡意指令攔截數量。點擊紀錄可展開詳情。</p>
             </div>
             <button id="btnClearHistory" class="btn btn-ghost btn-sm" type="button">🗑️ 清除全部紀錄</button>
           </div>
