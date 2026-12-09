@@ -6,6 +6,7 @@
     CUSTOM_RULES: "finguard_custom_rules_v1",
     HISTORY: "finguard_audit_history_v1"
   };
+  const HISTORY_LIMIT = 30;
 
   function escapeHtml(str) {
     return String(str)
@@ -31,6 +32,22 @@
     } catch (e) {
       // Ignore storage quota errors
     }
+  }
+
+  function loadHistory() {
+    const stored = loadJson(STORAGE_KEYS.HISTORY, []);
+    const history = Array.isArray(stored) ? stored.filter(function (entry) {
+      return entry && typeof entry.time === "string" &&
+        [entry.riskScore, entry.piiCount, entry.injectionCount].every(Number.isFinite);
+    }).slice(0, HISTORY_LIMIT).map(function ({ time, piiCount, injectionCount, riskScore }) {
+      return { time, piiCount, injectionCount, riskScore };
+    }) : [];
+
+    // Rewrite legacy records so document-derived summaries are removed from storage.
+    if (JSON.stringify(stored) !== JSON.stringify(history)) {
+      saveJson(STORAGE_KEYS.HISTORY, history);
+    }
+    return history;
   }
 
   function initApp() {
@@ -113,10 +130,10 @@
     };
 
     let currentAnalysis = null;
-    let lastSafeAiResult = null;
+    let activeComparison = null;
     let ignoredValues = [];
     let customRules = loadJson(STORAGE_KEYS.CUSTOM_RULES, []);
-    let auditHistory = loadJson(STORAGE_KEYS.HISTORY, []);
+    let auditHistory = loadHistory();
     let toastTimer = null;
 
     function showToast(msg) {
@@ -203,13 +220,14 @@
       els.historyListWrap.innerHTML = auditHistory
         .map(function (h) {
           return (
-            '<div class="audit-item" style="grid-template-columns: 165px 1fr 110px 110px 90px;">' +
-            '<div class="audit-snippet">' + escapeHtml(h.time) + "</div>" +
-            '<div class="audit-type">' + escapeHtml(h.summary) + "</div>" +
-            '<div class="text-amber">個資 ' + h.piiCount + " 筆</div>" +
-            '<div class="text-red">注入 ' + h.injectionCount + " 次</div>" +
-            '<div class="audit-weight">' + h.riskScore + " 分</div>" +
-            "</div>"
+            '<details class="audit-item history-entry">' +
+            '<summary class="history-summary">安全對比分析 · ' + escapeHtml(h.time) + "</summary>" +
+            '<dl class="history-stats">' +
+            '<div><dt>分析時間</dt><dd>' + escapeHtml(h.time) + "</dd></div>" +
+            '<div><dt>風險分數</dt><dd>' + h.riskScore + " / 100</dd></div>" +
+            '<div><dt>個資遮罩</dt><dd class="text-amber">' + h.piiCount + " 筆</dd></div>" +
+            '<div><dt>惡意指令攔截</dt><dd class="text-red">' + h.injectionCount + " 次</dd></div>" +
+            "</dl></details>"
           );
         })
         .join("");
@@ -245,13 +263,20 @@
         return;
       }
       els.sanitizedOutput.classList.remove("empty-state");
-      const escaped = escapeHtml(analysis.sanitizedText);
-      const formatted = escaped
-        .replace(/\[INJECTION_BLOCKED\]/g, '<span class="hl-blocked">[INJECTION_BLOCKED]</span>')
-        .replace(/\[[A-Z0-9_]+_MASKED(?:_\d+)?\]/g, function (tok) {
-          return '<span class="hl-masked">' + tok + "</span>";
-        });
-      els.sanitizedOutput.innerHTML = formatted;
+      let html = "";
+      let rawCursor = 0;
+      let sanitizedCursor = 0;
+      for (const match of analysis.matches) {
+        const tokenStart = sanitizedCursor + match.start - rawCursor;
+        const tokenEnd = tokenStart + match.token.length;
+        const highlightClass = match.category === "injection" ? "hl-blocked" : "hl-masked";
+        html += escapeHtml(analysis.sanitizedText.slice(sanitizedCursor, tokenStart));
+        html += '<span class="' + highlightClass + '">' +
+          escapeHtml(analysis.sanitizedText.slice(tokenStart, tokenEnd)) + "</span>";
+        rawCursor = match.end;
+        sanitizedCursor = tokenEnd;
+      }
+      els.sanitizedOutput.innerHTML = html + escapeHtml(analysis.sanitizedText.slice(sanitizedCursor));
     }
 
     function renderTelemetry(analysis) {
@@ -312,7 +337,8 @@
           const typeColor = m.category === "injection" ? "text-red" : "text-amber";
           return (
             '<div class="audit-item audit-item-clickable" data-locate-idx="' + idx + '" title="點擊定位至左欄原文高風險處">' +
-            '<div class="audit-type ' + typeColor + '">' + escapeHtml(m.label) + "</div>" +
+            '<button class="audit-type audit-locate-button ' + typeColor + '" type="button" aria-label="' +
+            escapeHtml("定位到原文，第 " + (idx + 1) + " 筆：" + m.label) + '">' + escapeHtml(m.label) + "</button>" +
             '<div class="audit-snippet" title="' + escapeHtml(m.value) + '">' + escapeHtml(m.value) + "</div>" +
             '<div class="audit-token">→ ' + escapeHtml(m.token) + "</div>" +
             '<div class="audit-weight">+' + m.weight + " 分</div>" +
@@ -324,24 +350,40 @@
     }
 
     function renderSafeAiBox() {
-      if (!lastSafeAiResult || !currentAnalysis) return;
+      if (!activeComparison || !activeComparison.safeResult) return;
+      const { analysis, safeResult } = activeComparison;
       const shouldRehydrate = els.toggleRehydrate.checked;
       const displayText = shouldRehydrate
-        ? FinGuard.Sanitizer.rehydrate(lastSafeAiResult.responseText, currentAnalysis.vault)
-        : lastSafeAiResult.responseText;
+        ? FinGuard.Sanitizer.rehydrate(safeResult.responseText, analysis.vault)
+        : safeResult.responseText;
 
       els.safeAiBody.classList.remove("empty-state");
       els.safeAiBody.innerHTML =
         '<div class="alert-box alert-safe">' +
         "<strong>FinGuard 防護證明：</strong>已於本地端遮罩 <strong>" +
-        currentAnalysis.piiCount + " 筆個資</strong>、攔截 <strong>" +
-        currentAnalysis.injectionCount + " 次 Prompt 注入</strong>。" +
+        analysis.piiCount + " 筆個資</strong>、攔截 <strong>" +
+        analysis.injectionCount + " 次 Prompt 注入</strong>。" +
         (shouldRehydrate ? "（目前於<strong>本地端還原檢視</strong>，雲端全程未接觸原值）" : "") +
         "</div>" +
         '<div class="ai-output-block">' + escapeHtml(displayText) + "</div>";
     }
 
+    function resetComparison() {
+      activeComparison = null;
+      els.toggleRehydrate.checked = false;
+      els.aiModeBadge.textContent = "模式：內建安全對比引擎";
+      els.btnRunCompare.disabled = false;
+      els.btnRunCompare.textContent = "🛡️ 執行安全對比分析（普通 AI vs. FinGuard）";
+      els.unsafeStatusBadge.textContent = "等待執行";
+      els.safeStatusBadge.textContent = "等待執行";
+      els.unsafeAiBody.classList.add("empty-state");
+      els.unsafeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看普通 AI 面對此文件時的風險表現。";
+      els.safeAiBody.classList.add("empty-state");
+      els.safeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看經 FinGuard 脫敏後的安全財務摘要與建議。";
+    }
+
     function runLocalScan() {
+      resetComparison();
       currentAnalysis = FinGuard.Sanitizer.analyze(els.rawInput.value, getRuleOptions());
       renderTelemetry(currentAnalysis);
       renderHighlightedOriginal(currentAnalysis);
@@ -356,14 +398,23 @@
         return;
       }
 
-      const apiKey = els.apiKey.value.trim();
-      els.aiModeBadge.textContent = apiKey ? "模式：自備 LLM API（僅送出脫敏文本）" : "模式：內建安全對比引擎";
+      const analysis = currentAnalysis;
+      const apiConfig = {
+        endpoint: els.apiEndpoint.value,
+        model: els.apiModel.value,
+        apiKey: els.apiKey.value.trim()
+      };
+      const comparison = { analysis: analysis, safeResult: null };
+      resetComparison();
+      activeComparison = comparison;
+      els.aiModeBadge.textContent = apiConfig.apiKey ? "模式：自備 LLM API（僅送出脫敏文本）" : "模式：內建安全對比引擎";
       els.btnRunCompare.disabled = true;
       els.btnRunCompare.textContent = "⏳ 正在執行安全對比分析...";
 
       await new Promise(function (resolve) { setTimeout(resolve, 300); });
+      if (activeComparison !== comparison) return;
 
-      const unsafeResult = FinGuard.AIService.simulateUnprotectedAI(currentAnalysis);
+      const unsafeResult = FinGuard.AIService.simulateUnprotectedAI(analysis);
       els.unsafeStatusBadge.textContent = unsafeResult.statusLabel;
       els.unsafeAiBody.classList.remove("empty-state");
 
@@ -383,36 +434,31 @@
         unsafeAlert + '<div class="ai-output-block">' + escapeHtml(unsafeResult.responseText) + "</div>";
 
       try {
-        lastSafeAiResult = await FinGuard.AIService.callExternalSafeAI(currentAnalysis, {
-          endpoint: els.apiEndpoint.value,
-          model: els.apiModel.value,
-          apiKey: apiKey
-        });
-        els.safeStatusBadge.textContent = lastSafeAiResult.statusLabel;
-        renderSafeAiBox();
+        const safeResult = await FinGuard.AIService.callExternalSafeAI(analysis, apiConfig);
+        if (activeComparison !== comparison) return;
+        comparison.safeResult = safeResult;
+        els.safeStatusBadge.textContent = safeResult.statusLabel;
       } catch (err) {
+        if (activeComparison !== comparison) return;
         els.safeStatusBadge.textContent = "⚠️ API 錯誤（已切換離線摘要）";
-        lastSafeAiResult = FinGuard.AIService.generateLocalSafeSummary(currentAnalysis);
-        renderSafeAiBox();
+        comparison.safeResult = FinGuard.AIService.generateLocalSafeSummary(analysis);
         showToast("外部 API 失敗，已自動回退至本地安全摘要");
-      } finally {
-        // Save to local audit history (no raw PII stored)
-        const firstLine = (currentAnalysis.sanitizedText.split(/\r?\n/)[0] || "未命名文件").slice(0, 42);
-        auditHistory.unshift({
-          time: new Date().toLocaleString("zh-TW", { hour12: false }),
-          summary: firstLine,
-          piiCount: currentAnalysis.piiCount,
-          injectionCount: currentAnalysis.injectionCount,
-          riskScore: currentAnalysis.riskScore
-        });
-        auditHistory = auditHistory.slice(0, 30);
-        saveJson(STORAGE_KEYS.HISTORY, auditHistory);
-        renderHistory();
-
-        els.btnRunCompare.disabled = false;
-        els.btnRunCompare.textContent = "🛡️ 執行安全對比分析（普通 AI vs. FinGuard）";
-        els.compareSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
+      renderSafeAiBox();
+
+      auditHistory.unshift({
+        time: new Date().toLocaleString("zh-TW", { hour12: false }),
+        piiCount: analysis.piiCount,
+        injectionCount: analysis.injectionCount,
+        riskScore: analysis.riskScore
+      });
+      auditHistory = auditHistory.slice(0, HISTORY_LIMIT);
+      saveJson(STORAGE_KEYS.HISTORY, auditHistory);
+      renderHistory();
+
+      els.btnRunCompare.disabled = false;
+      els.btnRunCompare.textContent = "🛡️ 執行安全對比分析（普通 AI vs. FinGuard）";
+      els.compareSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     function loadSample(sampleKey, autoCompare) {
@@ -428,14 +474,32 @@
 
     function handleFileRead(file) {
       if (!file) return;
+      const supportedExtensions = els.fileInput.accept.split(",").map(function (extension) {
+        return extension.trim().toLowerCase();
+      });
+      const fileName = file.name.toLowerCase();
+      if (!supportedExtensions.some(function (extension) { return fileName.endsWith(extension); })) {
+        showToast("不支援此檔案格式，請選擇 " + supportedExtensions.join("、") + "。");
+        return;
+      }
+
       const reader = new FileReader();
+      function showReadError() {
+        showToast("無法讀取檔案「" + file.name + "」，請重新選擇或拖曳檔案。");
+      }
       reader.onload = function (ev) {
         ignoredValues = [];
         els.rawInput.value = String(ev.target.result || "");
         runLocalScan();
         showToast("已於本地端讀取檔案：" + file.name);
       };
-      reader.readAsText(file, "UTF-8");
+      reader.onerror = showReadError;
+      reader.onabort = showReadError;
+      try {
+        reader.readAsText(file, "UTF-8");
+      } catch (err) {
+        showReadError();
+      }
     }
 
     // Navigation
@@ -499,9 +563,9 @@
     // Audit Whitelist & Click-to-Locate
     els.auditTableWrap.addEventListener("click", function (e) {
       const btn = e.target.closest("[data-ignore-idx]");
-      if (btn && currentAnalysis) {
+      if (btn) {
         const idx = parseInt(btn.getAttribute("data-ignore-idx"), 10);
-        const item = currentAnalysis.matches[idx];
+        const item = currentAnalysis && currentAnalysis.matches[idx];
         if (item && ignoredValues.indexOf(item.value) === -1) {
           ignoredValues.push(item.value);
           runLocalScan();
@@ -540,6 +604,15 @@
       const token = els.customRuleToken.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_") || "CUSTOM_MASKED";
       const isRegex = els.customRuleIsRegex.checked;
       if (!label || !pattern) return;
+      if (isRegex) {
+        try {
+          new RegExp(pattern, "gi");
+        } catch (err) {
+          showToast("Regex 語法無效，請修正後再新增規則。");
+          els.customRulePattern.focus();
+          return;
+        }
+      }
 
       customRules.push({ id: Date.now(), label: label, pattern: pattern, token: token, isRegex: isRegex });
       saveJson(STORAGE_KEYS.CUSTOM_RULES, customRules);
@@ -581,25 +654,24 @@
 
     els.btnClear.addEventListener("click", function () {
       ignoredValues = [];
-      lastSafeAiResult = null;
       els.rawInput.value = "";
       runLocalScan();
-      els.unsafeStatusBadge.textContent = "等待執行";
-      els.safeStatusBadge.textContent = "等待執行";
-      els.unsafeAiBody.classList.add("empty-state");
-      els.unsafeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看普通 AI 面對此文件時的風險表現。";
-      els.safeAiBody.classList.add("empty-state");
-      els.safeAiBody.textContent = "點擊上方「🛡️ 執行安全對比分析」查看經 FinGuard 脫敏後的安全財務摘要與建議。";
     });
 
     els.btnRunCompare.addEventListener("click", runComparison);
 
-    els.btnCopySafe.addEventListener("click", function () {
+    els.btnCopySafe.addEventListener("click", async function () {
       if (!currentAnalysis || !currentAnalysis.sanitizedText) return showToast("目前沒有可複製的脫敏內容");
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(currentAnalysis.sanitizedText).then(function () {
-          showToast("✅ 已複製安全脫敏文本至剪貼簿");
-        });
+      const clipboard = navigator.clipboard;
+      if (!clipboard || typeof clipboard.writeText !== "function") {
+        showToast("目前無法使用剪貼簿，請手動複製右欄內容或下載 TXT。");
+        return;
+      }
+      try {
+        await clipboard.writeText(currentAnalysis.sanitizedText);
+        showToast("✅ 已複製安全脫敏文本至剪貼簿");
+      } catch (err) {
+        showToast("複製至剪貼簿失敗，請手動複製右欄內容或下載 TXT。");
       }
     });
 
