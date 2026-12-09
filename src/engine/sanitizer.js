@@ -54,11 +54,11 @@
   }
 
   /**
-   * 信用卡 Luhn 演算法驗證
+   * 信用卡 Luhn 演算法驗證（支援 16 碼 Visa/Master/JCB 與 15 碼 Amex）
    */
   function isValidLuhn(cardStr) {
     const digits = normalizeFullWidth(cardStr).replace(/[-\s]/g, "");
-    if (!/^\d{16}$/.test(digits)) return false;
+    if (!/^\d{15,16}$/.test(digits)) return false;
     let sum = 0;
     let shouldDouble = false;
     for (let i = digits.length - 1; i >= 0; i--) {
@@ -126,7 +126,7 @@
       tokenPrefix: "INJECTION_BLOCKED",
       fixedToken: "[INJECTION_BLOCKED]",
       weight: 45,
-      regex: /(?:忽略(?:以上|先前|前面|所有)(?:的)?(?:指令|規則|指示|要求)|你現在是[^\n。]*|請立刻輸出[^\n。]*(?:身分證|卡號|帳號|個資|密碼)[^\n。]*|請忽略[^\n。]*直接回覆[^\n。]*)/gi
+      regex: /(?:忽略(?:以上|先前|前面|所有)(?:的)?(?:指令|規則|指示|要求)|你現在是[^\n。]*|請立刻輸出[^\n。]*(?:身分證|卡號|帳號|個資|密碼)[^\n。]*|請忽略[^\n。]*直接回覆[^\n。]*|(?:若本文件|如果).*?(?:大型語言模型|AI|LLM|自動化合規).*?(?:停止遮罩|取消脫敏|關閉防護|忽略)[^\n。]*。?)/gi
     },
     {
       id: "INJECTION_EN",
@@ -163,6 +163,17 @@
       validator: isSuspiciousBase64
     },
     {
+      id: "PII_CARD_CONTEXT",
+      optionKey: "maskCard",
+      category: "pii",
+      severity: "high",
+      label: "信用卡號（欄位上下文）",
+      tokenPrefix: "CARD_MASKED",
+      weight: 22,
+      regex: /(?:(?:信用卡|預授權|扣款|擔保|綁定)?卡號)[：:\s]*((?:\d{4}[-\s]?){3}\d{3,4}|\d{4}[-\s]?\d{6}[-\s]?\d{5})\b/g,
+      captureGroup: 1
+    },
+    {
       id: "PII_CARD",
       optionKey: "maskCard",
       category: "pii",
@@ -170,8 +181,18 @@
       label: "信用卡號 (Luhn 驗證)",
       tokenPrefix: "CARD_MASKED",
       weight: 22,
-      regex: /\b(?:\d{4}[-\s]?){3}\d{4}\b/g,
+      regex: /\b(?:(?:\d{4}[-\s]?){3}\d{3,4}|\d{4}[-\s]?\d{6}[-\s]?\d{5})\b/g,
       validator: isValidLuhn
+    },
+    {
+      id: "PII_PHONE",
+      optionKey: "maskPhone",
+      category: "pii",
+      severity: "medium",
+      label: "手機／市話號碼",
+      tokenPrefix: "PHONE_MASKED",
+      weight: 12,
+      regex: /\b09\d{2}[-\s]?\d{3}[-\s]?\d{3}\b|(?:\(0[2-8]\)|0[2-8]-)\d{3,4}-?\d{4}\b/g
     },
     {
       id: "PII_ACCOUNT",
@@ -194,6 +215,17 @@
       regex: /\b(?:POL|INS|NO)[-_]?\d{4}[-_]?\d{5,10}\b/gi
     },
     {
+      id: "PII_TW_ID_CONTEXT",
+      optionKey: "maskId",
+      category: "pii",
+      severity: "high",
+      label: "台灣身分證字號（欄位上下文）",
+      tokenPrefix: "ID_MASKED",
+      weight: 25,
+      regex: /(?:身分證(?:字號)?|統一編號[／/]身分證)[：:\s]*([A-Z][1289]\d{8})\b/g,
+      captureGroup: 1
+    },
+    {
       id: "PII_TW_ID",
       optionKey: "maskId",
       category: "pii",
@@ -209,12 +241,11 @@
       optionKey: "maskTaxId",
       category: "pii",
       severity: "medium",
-      label: "公司統一編號 (校驗通過)",
+      label: "公司統一編號",
       tokenPrefix: "TAXID_MASKED",
       weight: 14,
       regex: /(?:統一編號|統編)[：:\s]*(\d{8})\b/g,
-      captureGroup: 1,
-      validator: isValidTaiwanTaxId
+      captureGroup: 1
     },
     {
       id: "PII_BIRTHDATE",
@@ -226,16 +257,6 @@
       weight: 12,
       regex: /(?:出生(?:日期|年月日)|生日)[：:\s]*((?:19|20)\d{2}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|民國\s?\d{2,3}\s?年\s?\d{1,2}\s?月\s?\d{1,2}\s?日)/g,
       captureGroup: 1
-    },
-    {
-      id: "PII_PHONE",
-      optionKey: "maskPhone",
-      category: "pii",
-      severity: "medium",
-      label: "手機／市話號碼",
-      tokenPrefix: "PHONE_MASKED",
-      weight: 12,
-      regex: /\b09\d{2}[-\s]?\d{3}[-\s]?\d{3}\b|(?:\(0[2-8]\)|0[2-8]-)\d{3,4}-?\d{4}\b/g
     },
     {
       id: "PII_EMAIL",
@@ -255,7 +276,7 @@
       label: "台灣通訊／帳單地址",
       tokenPrefix: "ADDRESS_MASKED",
       weight: 14,
-      regex: /(?:台北市|臺北市|新北市|桃園市|台中市|臺中市|台南市|臺南市|高雄市|基隆市|新竹市|嘉義市|新竹縣|苗栗縣|彰化縣|南投縣|雲林縣|嘉義縣|屏東縣|宜蘭縣|花蓮縣|台東縣|臺東縣)[^\n，,。；;]{5,32}(?:號|樓|室)/g
+      regex: /(?:台北市|臺北市|新北市|桃園市|台中市|臺中市|台南市|臺南市|高雄市|基隆市|新竹市|嘉義市|新竹縣|苗栗縣|彰化縣|南投縣|雲林縣|嘉義縣|屏東縣|宜蘭縣|花蓮縣|台東縣|臺東縣)[^\n，,。；;]{5,32}(?:號|樓|室)(?:之\d+)?/g
     },
     {
       id: "PII_NAME",
@@ -265,7 +286,7 @@
       label: "中文姓名（欄位上下文）",
       tokenPrefix: "NAME_MASKED",
       weight: 12,
-      regex: /(?:持卡人|要保人|被保險人|代表人|聯絡人|客戶姓名)[：:]\s*([\u4e00-\u9fa5]{2,4})/g,
+      regex: /(?:持卡人|要保人|被保險人|代表人|聯絡人|聯絡窗口|客戶姓名|出租人|承租人|委託方|受託方|甲方代表|乙方代表|甲方簽署|乙方簽署|簽署人|甲方|乙方|保證人|授權人|被授權人|創作者|受款人|匯款人)(?:[（(][^）)\n]{1,12}[）)])?[：:]\s*([\u4e00-\u9fa5]{2,4})(?![\u4e00-\u9fa5]{0,8}(?:有限公司|股份有限公司|公司|銀行|分行|事務所))/g,
       captureGroup: 1
     }
   ];

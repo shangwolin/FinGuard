@@ -621,7 +621,7 @@
       if (!currentAnalysis || !currentAnalysis.rawText.trim()) return showToast("請先輸入文本");
       const report = {
         tool: "FinGuard AI Security Gateway",
-        version: "1.0.0",
+        version: "1.1.1",
         exportedAt: new Date().toISOString(),
         riskScore: currentAnalysis.riskScore,
         riskLevel: currentAnalysis.riskLevel.label,
