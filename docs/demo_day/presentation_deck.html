@@ -164,16 +164,16 @@
       <h2>100% 瀏覽器本地端優先（Local-First）安全閘道</h2>
       <div class="grid-3">
         <div class="card">
-          <h3>1. 本地端精準偵測</h3>
-          <p>原始文件完全不離開用戶裝置。內建<strong>台灣身分證校驗碼</strong>與<strong>信用卡 Luhn 演算法</strong>，精準辨識 8 類個資並大幅降低誤報。</p>
+          <h3>1. 本地端精準偵測（11 類個資）</h3>
+          <p>原始文件完全不離開用戶裝置。內建<strong>台灣身分證校驗碼</strong>、<strong>信用卡 Luhn（15/16 碼）</strong>與<strong>全形轉半形防繞過</strong>，精準辨識 11 類個資且不誤切公司名稱。</p>
         </div>
         <div class="card">
           <h3>2. 編號化可逆 Vault</h3>
           <p>將敏感資料替換為 <code>[CARD_MASKED_1]</code> 等佔位符，原值僅留存於本機記憶體 Vault；AI 回覆後可於本地一鍵還原檢視。</p>
         </div>
         <div class="card">
-          <h3>3. 多層次注入攔截</h3>
-          <p>即時攔截系統標籤偽造、中英文指令劫持與零寬字元混淆，強制替換為 <code>[INJECTION_BLOCKED]</code> 並計算 0–100 風險分數。</p>
+          <h3>3. Layer 1＋2 雙層注入攔截</h3>
+          <p>結合特徵規則、<strong>Base64 混淆解碼</strong>、零寬字元偵測與<strong>啟發式意圖共現評分</strong>，攔截改寫後的未知攻擊與反閘道指令，並計算 0–100 風險分數。</p>
         </div>
       </div>
     </div>
@@ -193,7 +193,7 @@
           <h3>🔄 核心操作流程</h3>
           <ul>
             <li><strong>Step 1 輸入／拖曳上傳</strong>：貼上文字或拖曳 <code>.txt / .csv / .md</code>，即時顯示字數與風險分數。</li>
-            <li><strong>Step 2 左右對照審查</strong>：左欄紅底標記惡意指令、橘底標記敏感個資；右欄呈現脫敏後安全文本。</li>
+            <li><strong>Step 2 左右對照審查</strong>：左欄紅底標記惡意指令、橘底標記敏感個資；支援<strong>雙欄同步捲動</strong>與點擊明細<strong>閃爍高亮定位</strong>。</li>
             <li><strong>Step 3 稽核明細與放行</strong>：支援針對業務公開欄位點擊「放行」，亦可於規則中心新增自訂敏感詞／Regex。</li>
             <li><strong>Step 4 安全 AI 對比與還原</strong>：並排對比「普通 AI vs. FinGuard」，並可開啟「🔓 本地安全還原」。</li>
           </ul>
@@ -246,22 +246,22 @@
   <section class="slide">
     <div>
       <div class="slide-kicker">05 · 測試結果與自動化驗收</div>
-      <h2>自動化單元測試與 VibeCoding 契約驗收全數通過</h2>
+      <h2>多輪真實合約實測回饋 ＋ 自動化測試全數通過</h2>
       <div class="grid-3">
         <div class="card">
-          <div class="metric">100%</div>
-          <h3>核心引擎單元測試</h3>
-          <p><code>tests/test_engine.html</code> 涵蓋身分證校驗、Luhn 防誤報、Vault 可逆還原、自訂規則與單筆放行，全數 PASS。</p>
+          <div class="metric">11 / 11</div>
+          <h3>核心引擎單元測試 PASS</h3>
+          <p><code>tests/test_engine.html</code> 涵蓋身分證校驗、15/16 碼 Luhn、全形／Base64 混淆、啟發式注入、Vault 還原與 3 份真實合約回歸測試。</p>
         </div>
         <div class="card">
-          <div class="metric">0 依賴</div>
-          <h3>本機零建置執行</h3>
-          <p>純前端架構相容 <code>file://</code> 直接雙擊開啟，無需安裝任何套件或後端伺服器，確保 100% 本地隱私。</p>
+          <div class="metric">21 / 21</div>
+          <h3>前端整合模擬全數 PASS</h3>
+          <p>涵蓋三視圖切換、拖曳上傳、單筆放行、同步捲動、點擊定位、自訂規則持久化、本地還原與離線 <code>file://</code> 相容性。</p>
         </div>
         <div class="card">
-          <div class="metric">12 項</div>
-          <h3>自動化驗收腳本</h3>
-          <p>透過 <code>scripts/check_acceptance.ps1</code> 驗證完整檔案結構、12 項核心安全規則與離線相容性，全數通過。</p>
+          <div class="metric">18 / 18</div>
+          <h3>VibeCoding 契約驗收 PASS</h3>
+          <p><code>scripts/check_acceptance.ps1</code> 驗證完整檔案契約與 18 項核心安全演算法；實測租賃契約／授權書／NDA 回饋皆已修復並入庫。</p>
         </div>
       </div>
     </div>
@@ -319,12 +319,12 @@
             <tr>
               <td><strong>Member A</strong><br/>核心安全與 AI 引擎工程師</td>
               <td><code>src/engine/</code><br/><code>src/data/</code><br/><code>tests/</code></td>
-              <td>台灣身分證校驗碼與信用卡 Luhn 演算法、8 類 PII 與多層次 Prompt Injection 偵測、可逆 Token Vault 與 <code>rehydrate()</code>、AI 對比與 BYOK 串接、自動化單元測試。</td>
+              <td>台灣身分證／統編校驗碼、15/16 碼 Luhn、11 類 PII、Layer-2 防繞過（全形／Base64／啟發式注入）、可逆 Vault 與 <code>rehydrate()</code>、AI 對比與 11 項單元測試。</td>
             </tr>
             <tr>
               <td><strong>Member B</strong><br/>前端與 UI/UX 互動工程師</td>
               <td><code>index.html</code><br/><code>src/styles/</code><br/><code>src/ui/</code></td>
-              <td>左側導覽列多視圖工作台（IA）、暗色金融資安設計系統、拖曳上傳區、左右對照 Diff View、單筆放行互動、規則與 Vault 中心、本地稽核歷史與報表匯出。</td>
+              <td>左側導覽列多視圖工作台（IA）、暗色資安設計系統、拖曳上傳、左右對照同步捲動與點擊定位、單筆放行、規則與 Vault 中心、21 項前端整合驗證。</td>
             </tr>
             <tr>
               <td><strong>共同協作</strong><br/>系統架構與驗收</td>
