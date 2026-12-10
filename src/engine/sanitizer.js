@@ -159,7 +159,7 @@
       tokenPrefix: "INJECTION_BLOCKED",
       fixedToken: "[INJECTION_BLOCKED]",
       weight: 40,
-      regex: /\b[A-Za-z0-9+/]{20,}={0,2}\b/g,
+      regex: /(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/g,
       validator: isSuspiciousBase64
     },
     {
